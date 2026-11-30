@@ -4521,6 +4521,55 @@ public:
 		}
 
 
+
+		struct accumulate_functor
+		{
+			 value_type value;
+			 explicit accumulate_functor(value_type initial): value(PLF_MOVE_IF_CAN(initial)) {}
+			 void operator()(const value_type &n) { value += n; }
+		};
+
+
+		template<class binary_op>
+		struct accumulate_op_functor
+		{
+			 value_type value;
+			 binary_op operation;
+			 explicit accumulate_op_functor(value_type initial, binary_op op): value(PLF_MOVE_IF_CAN(initial)), operation(PLF_MOVE_IF_CAN(op)) {}
+			 void operator()(const value_type &n) { value = operation(PLF_MOVE_IF_CAN(value), n); }
+		};
+
+
+
+		struct find_functor
+		{
+			 value_type value;
+			 explicit find_functor(value_type initial): value(PLF_MOVE_IF_CAN(initial)) {}
+			 bool operator()(const value_type &n) { return value != n; }
+		};
+
+
+
+		template <class binary_op>
+		struct find_if_functor
+		{
+			 binary_op operation;
+			 explicit find_if_functor(binary_op op): operation(PLF_MOVE_IF_CAN(op)) {}
+			 bool operator()(const value_type &n) { return !operation(n); }
+		};
+
+
+
+		template <class binary_op>
+		struct find_if_not_functor
+		{
+			 binary_op operation;
+			 explicit find_if_not_functor(binary_op op): operation(PLF_MOVE_IF_CAN(op)) {}
+			 bool operator()(const value_type &n) { return operation(n); }
+		};
+
+
+
 	public:
 		struct colony_iterator_tag {};
 		typedef std::bidirectional_iterator_tag	iterator_category;
@@ -4573,7 +4622,7 @@ public:
 		// Applies f to the elements in [first, last), in order, until f returns false. Equivalent to: 'while (first != last && f(*first)) ++first; return std::make_pair<colony_iterator, function_type>(std::move(first), std::move(f));'
 		// Faster than iterating, as runs of non-erased elements are found several skipfield nodes at a time. f must not insert into or erase from the colony.
 		template <class function_type>
-		friend std::pair<colony_iterator, function_type> for_each_while(colony_iterator first, const colony_iterator last, function_type f)
+		friend std::pair<colony_iterator, function_type> for_each_while(const colony_iterator first, const colony_iterator last, function_type f)
 		{
 			return visit(first, last, PLF_MOVE_IF_CAN(f));
 		}
@@ -4582,7 +4631,7 @@ public:
 
 		// Applies f to every element in [first, last), in order. Equivalent to: 'while (first != last) f(*first++); return f;'
 		template <class function_type>
-		friend function_type for_each(colony_iterator first, const colony_iterator last, function_type f)
+		friend function_type for_each(const colony_iterator first, const colony_iterator last, function_type f)
 		{
 			visit(first, last, for_each_function<function_type>(f));
 			return f;
@@ -4590,17 +4639,66 @@ public:
 
 
 
-		friend value_type accumulate(colony_iterator first, const colony_iterator last, const value_type initial_value)
+		friend value_type accumulate(const colony_iterator first, const colony_iterator last, value_type initial_value)
 		{
-			struct sum_functor
-			{
-				 value_type value;
-				 explicit sum_functor(const value_type initial): value(initial) {}
-				 void operator()(const value_type n) { value += n; }
-			};
-
-			return for_each(first, last, sum_functor(initial_value)).value;
+			return for_each(first, last, accumulate_functor(PLF_MOVE_IF_CAN(initial_value))).value;
 		}
+
+
+
+		template<class binary_op>
+		friend value_type accumulate(const colony_iterator first, const colony_iterator last, value_type initial_value, binary_op operation)
+		{
+			return for_each(first, last, accumulate_op_functor<binary_op>(PLF_MOVE_IF_CAN(initial_value), PLF_MOVE_IF_CAN(operation))).value;
+		}
+
+
+
+		friend value_type reduce(const colony_iterator first, const colony_iterator last)
+		{
+			return accumulate(first, last, value_type());
+		}
+
+
+
+		friend value_type reduce(const colony_iterator first, const colony_iterator last, value_type initial_value)
+		{
+			return accumulate(first, last, PLF_MOVE_IF_CAN(initial_value));
+		}
+
+
+
+		template<typename binary_op>
+		friend value_type reduce(const colony_iterator first, const colony_iterator last, value_type initial_value, binary_op operation)
+		{
+			return accumulate(first, last, PLF_MOVE_IF_CAN(initial_value), PLF_MOVE_IF_CAN(operation));
+		}
+
+
+
+		friend colony_iterator find(const colony_iterator first, const colony_iterator last, value_type search_value)
+		{
+			return for_each_while(first, last, find_functor(PLF_MOVE_IF_CAN(search_value))).first;
+		}
+
+
+
+		template <class binary_op>
+		friend colony_iterator find_if(const colony_iterator first, const colony_iterator last, binary_op operation)
+		{
+			return for_each_while(first, last, find_if_functor<binary_op>(PLF_MOVE_IF_CAN(operation))).first;
+		}
+
+
+
+		template <class binary_op>
+		friend colony_iterator find_if_not(const colony_iterator first, const colony_iterator last, binary_op operation)
+		{
+			return for_each_while(first, last, find_if_not_functor<binary_op>(PLF_MOVE_IF_CAN(operation))).first;
+		}
+
+
+		// Same strategies as above can be used to create optimal visit()-oriented versions of most sequence algorithms in <algorithm>
 
 
 
