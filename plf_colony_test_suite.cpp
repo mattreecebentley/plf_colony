@@ -1020,7 +1020,7 @@ bool still_works(colony_type &destination, std::vector<int> expected)
 {
 	if (!destination.empty())
 	{
-		expected.erase(std::find(expected.begin(), expected.end(), copy_test_value<typename colony_type::value_type>::number(*destination.begin())));
+		expected.erase(find(expected.begin(), expected.end(), copy_test_value<typename colony_type::value_type>::number(*destination.begin())));
 		destination.erase(destination.begin());
 	}
 
@@ -1120,6 +1120,25 @@ bool copy_from_colony_throw_test(const int pattern, const int limits)
 
 
 
+struct less_than_this
+{
+	const int comparitor;
+	explicit less_than_this(const unsigned int comp) PLF_NOEXCEPT: comparitor(comp) {}
+	bool operator() (int num) const PLF_NOEXCEPT { return num < comparitor; }
+};
+
+
+
+struct greater_than_this
+{
+	const int comparitor;
+	explicit greater_than_this(const unsigned int comp) PLF_NOEXCEPT: comparitor(comp) {}
+	bool operator() (int num) const PLF_NOEXCEPT { return num > comparitor; }
+};
+
+
+
+
 
 
 int main()
@@ -1187,7 +1206,7 @@ int main()
 			{
 				colony<int> i_colony;
 
-				int total = 0, total2 = 0;
+				int total = 0, total2 = 0, total3 = 1;
 				const int comp_value = rand() % 2048;
 
 				for (unsigned int counter = 0; counter != 10000; ++counter)
@@ -1195,22 +1214,18 @@ int main()
 					const int num = rand() % 2048;
 					total += (num >= comp_value) ? num : 0;
 					total2 += num;
+					total3 = (num >= comp_value) ? num * total3 : total3;
 					i_colony.insert(num);
 				}
 
 				failpass("accumulate overload working", total2 == accumulate(i_colony.begin(), i_colony.end(), 0));
 
-				struct less_than_this
-				{
-					const int comparitor;
-					explicit less_than_this(const unsigned int comp) : comparitor(comp) {}
-					bool operator()(int num) { return num < comparitor; }
-				};
-
 				less_than_this less_than_num(comp_value);
 				erase_if(i_colony, less_than_num);
 
-				failpass("erase_if overload working", total == accumulate(i_colony.begin(), i_colony.end(), 0));
+				failpass("erase_if and reduce overloads working", total == reduce(i_colony.begin(), i_colony.end()));
+
+				failpass("accumulate overload 2 working", total3 == accumulate(i_colony.begin(), i_colony.end(), 0, std::multiplies<int>()));
 			}
 
 
@@ -1808,14 +1823,15 @@ int main()
 			failpass("Size after insert test", i_colony.size() == 500000);
 
 
-			colony<int>::iterator found_item = std::find(i_colony.begin(), i_colony.end(), 5000);;
+			colony<int>::iterator found_item = find(i_colony.begin(), i_colony.end(), 5000);
 
-			failpass("std::find iterator test", *found_item == 5000);
+			failpass("find iterator test", *found_item == 5000);
 
 
-			colony<int>::reverse_iterator found_item2 = std::find(i_colony.rbegin(), i_colony.rend(), 5000);;
+			colony<int>::reverse_iterator found_item2 = find(i_colony.rbegin(), i_colony.rend(), 5000);
 
-			failpass("std::find reverse_iterator test", *found_item2 == 5000);
+			failpass("find reverse_iterator test", *found_item2 == 5000);
+
 
 
 			for (colony<int>::iterator the_iterator = i_colony.begin(); the_iterator != i_colony.end(); ++the_iterator)
@@ -1824,6 +1840,14 @@ int main()
 			}
 
 			failpass("Erase alternating test", i_colony.size() == 250000);
+
+			found_item = find_if(i_colony.begin(), i_colony.end(), greater_than_this(1000));
+			failpass("find_if iterator test", *found_item == 1001);
+
+			found_item = find_if_not(i_colony.begin(), i_colony.end(), less_than_this(569));
+			failpass("find_if_not iterator test", *found_item == 569);
+
+
 
 			do
 			{
