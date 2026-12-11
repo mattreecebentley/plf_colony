@@ -31,6 +31,14 @@
 #undef PLF_ALLOCATE
 #undef PLF_DEALLOCATE
 
+
+#undef PLF_TYPE_BITWIDTH
+#undef PLF_ARRAY_CAPACITY
+#undef PLF_ARRAY_CAPACITY_BITS
+#undef PLF_ARRAY_CAPACITY_BYTES
+
+
+
 #if defined(_MSVC_LANG) && (_MSVC_LANG >= 202002L) && _MSC_VER < 1951
 	#pragma warning ( pop )
 #endif

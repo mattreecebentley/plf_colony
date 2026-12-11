@@ -222,46 +222,12 @@
 	#endif
 
 
-	#ifdef PLF_CPP11_SUPPORT
-		#include <cstdint>
-
-		#if INTPTR_MAX >= INT64_MAX // If compilation is at least 64-bit
-			#define PLF_64BIT_SUPPORT
-		#endif
-	#endif
-
-
 	#if defined(PLF_IS_ALWAYS_EQUAL_SUPPORT) && defined(PLF_MOVE_SEMANTICS_SUPPORT) && defined(PLF_ALLOCATOR_TRAITS_SUPPORT) && (__cplusplus >= 201703L || (defined(_MSVC_LANG) && (_MSVC_LANG >= 201703L)))
 		#define PLF_NOEXCEPT_MOVE_ASSIGN(the_allocator) noexcept(std::allocator_traits<the_allocator>::propagate_on_container_move_assignment::value || std::allocator_traits<the_allocator>::is_always_equal::value)
 		#define PLF_NOEXCEPT_SWAP(the_allocator) noexcept(std::allocator_traits<the_allocator>::propagate_on_container_swap::value || std::allocator_traits<the_allocator>::is_always_equal::value)
 	#else
 		#define PLF_NOEXCEPT_MOVE_ASSIGN(the_allocator)
 		#define PLF_NOEXCEPT_SWAP(the_allocator)
-	#endif
-
-
-	#ifdef PLF_CONSTEVAL_SUPPORT
-		#define PLF_CONSTEVAL consteval
-		#define PLF_NOT_CONSTEVAL !consteval
-	#elif defined(PLF_CPP20_SUPPORT)
-		#define PLF_CONSTEVAL (std::is_constant_evaluated())
-		#define PLF_NOT_CONSTEVAL (!std::is_constant_evaluated())
-	#endif
-
-
-	// For compile-time fast paths which must not be taken during constant evaluation (eg. memcpy/memset or std::uninitialized_copy), so that a constexpr function can use its slower fallback at compile time. At runtime this is the same as if PLF_CONSTEXPR (condition):
-	#ifdef PLF_CPP20_SUPPORT
-		#include <type_traits> // std::is_constant_evaluated
-		#define PLF_CONSTEXPR_NOT_CONSTEVAL(condition) (!std::is_constant_evaluated() && (condition))
-	#else
-		#define PLF_CONSTEXPR_NOT_CONSTEVAL(condition) PLF_CONSTEXPR (condition)
-	#endif
-
-
-	#ifdef PLF_CPP20_SUPPORT
-		#define PLF_TO_ADDRESS(pointer) std::to_address(pointer)
-	#else
-		#define PLF_TO_ADDRESS(pointer) &*(pointer)
 	#endif
 
 
@@ -288,6 +254,74 @@
 	#endif
 
 
+	#ifdef PLF_TYPE_TRAITS_SUPPORT
+		#include <type_traits> // std::is_constant_evaluated, std::is_pointer, void_t, false_type, etc
+	#endif
+
+
+	#ifdef PLF_CPP11_SUPPORT
+		#include <cstdint>
+
+		#if INTPTR_MAX >= INT64_MAX // If compilation is at least 64-bit
+			#define PLF_64BIT_SUPPORT
+		#endif
+	#endif
+
+
+	#ifdef PLF_CONSTEVAL_SUPPORT
+		#define PLF_CONSTEVAL consteval
+		#define PLF_NOT_CONSTEVAL !consteval
+	#elif defined(PLF_CPP20_SUPPORT)
+		#define PLF_CONSTEVAL (std::is_constant_evaluated())
+		#define PLF_NOT_CONSTEVAL (!std::is_constant_evaluated())
+	#endif
+
+
+	// For compile-time fast paths which must not be taken during constant evaluation (eg. memcpy/memset or std::uninitialized_copy), so that a constexpr function can use its slower fallback at compile time. At runtime this is the same as if PLF_CONSTEXPR (condition):
+	#ifdef PLF_CPP20_SUPPORT
+		#define PLF_CONSTEXPR_NOT_CONSTEVAL(condition) (!std::is_constant_evaluated() && (condition))
+	#else
+		#define PLF_CONSTEXPR_NOT_CONSTEVAL(condition) PLF_CONSTEXPR (condition)
+	#endif
+
+
+	#ifdef PLF_CPP20_SUPPORT
+		#define PLF_TO_ADDRESS(pointer) std::to_address(pointer)
+	#else
+		#define PLF_TO_ADDRESS(pointer) &*(pointer)
+	#endif
+
+
+
+	// To simplify conversion when allocator supplies non-raw pointers - used by PLF_CONSTRUCT_ELEMENT and elsewhere:
+	template <class destination_pointer_type, class source_pointer_type>
+	static PLF_CONSTFUNC destination_pointer_type pointer_cast(const source_pointer_type source_pointer) PLF_NOEXCEPT
+	{
+		#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_CPP20_SUPPORT) // constexpr necessary to avoid a branch for every call
+			if constexpr (std::is_same<destination_pointer_type, source_pointer_type>::value) // No cast needed - this also allows constant evaluation, where reinterpret_cast is not allowed
+			{
+				return source_pointer;
+			}
+			else if constexpr (std::is_pointer<destination_pointer_type>::value) // if it's a raw pointer, not a fancy pointer
+			{
+				if constexpr (std::is_pointer<source_pointer_type>::value)
+				{
+					return reinterpret_cast<destination_pointer_type>(source_pointer);
+				}
+				else
+				{
+					return reinterpret_cast<destination_pointer_type>(std::to_address(source_pointer));
+				}
+			}
+			else
+		#endif
+		{
+			return destination_pointer_type(PLF_TO_ADDRESS(source_pointer));
+		}
+	}
+
+
+
 	#ifdef PLF_VARIADICS_SUPPORT
 		#define PLF_CONSTRUCT_ELEMENT(location, ...) PLF_CONSTRUCT(allocator_type, *this, pointer_cast<pointer>(location), __VA_ARGS__)
 	#else
@@ -301,8 +335,6 @@
 
 #if (defined(PLF_INCLUDE_TOOLS) || defined(PLF_INCLUDE_UNINITIALIZED_TOOLS)) && !defined(PLF_TOOLS)  // uninitialized_tools uses plf::make_move_iterator, hence needs these tools
 	#define PLF_TOOLS
-
-	#include <memory> // to_address
 
 	#ifdef PLF_MOVE_SEMANTICS_SUPPORT
 		#include <iterator> // move_iterator
@@ -405,37 +437,6 @@
 			constexpr from_range_t from_range;
 		#endif
 
-
-
-		// To simplify conversion when allocator supplies non-raw pointers:
-		template <class destination_pointer_type, class source_pointer_type>
-		static PLF_CONSTFUNC destination_pointer_type pointer_cast(const source_pointer_type source_pointer) PLF_NOEXCEPT
-		{
-			#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_CPP20_SUPPORT) // constexpr necessary to avoid a branch for every call
-				if constexpr (std::is_same<destination_pointer_type, source_pointer_type>::value) // No cast needed - this also allows constant evaluation, where reinterpret_cast is not allowed
-				{
-					return source_pointer;
-				}
-				else if constexpr (std::is_trivially_constructible<destination_pointer_type>::value)
-				{
-					if constexpr (std::is_trivially_constructible<source_pointer_type>::value)
-					{
-						return reinterpret_cast<destination_pointer_type>(source_pointer);
-					}
-					else
-					{
-						return reinterpret_cast<destination_pointer_type>(std::to_address(source_pointer));
-					}
-				}
-				else
-				{
-					return destination_pointer_type(std::to_address(source_pointer));
-				}
-			#else
-				return destination_pointer_type(&*source_pointer);
-			#endif
-		}
-
 	} // plf namepsace
 
 #endif // PLF_TOOLS
@@ -455,6 +456,12 @@
 	#if defined(_MSC_VER)
 		#include <intrin.h> // _BitScanForward
 	#endif
+
+
+	#define PLF_TYPE_BITWIDTH (sizeof(storage_type) * 8)
+	#define PLF_ARRAY_CAPACITY ((total_size + PLF_TYPE_BITWIDTH - 1) / PLF_TYPE_BITWIDTH) // ie. round up to nearest unit of storage
+	#define PLF_ARRAY_CAPACITY_BITS (PLF_ARRAY_CAPACITY * PLF_TYPE_BITWIDTH)
+	#define PLF_ARRAY_CAPACITY_BYTES (PLF_ARRAY_CAPACITY * sizeof(storage_type))
 
 
 	namespace plf
@@ -607,60 +614,82 @@
 
 
 
-		#ifdef PLF_64BIT_SUPPORT
-			// Writes each bit as a character, 8 bits at a time, with each byte of a 64-bit integer holding one character. The characters are written one byte at a time by shifting, so the result does not depend on the byte order, and compilers merge the 8 stores into one. By Michiel van Slobbe (https://github.com/mvanslobbe)
-			template <bool most_significant_first, typename storage_type, class char_type>
-			PLF_CONSTFUNC void bits_to_chars(const storage_type *buffer, char_type * const output, const char_type zero, const char_type one, const std::size_t total_size)
-			{
-				// Byte n of the mask (n = 0 is the least significant byte) keeps bit 7 - n of the source byte when the most significant bit comes first, or bit n otherwise. Byte n of the result becomes character n of the 8 written.
-				// zeros is the zero character in all 8 bytes.
-				const uint_least64_t mask = most_significant_first ? 0x0102040810204080ULL : 0x8040201008040201ULL;
-				const uint_least64_t zeros = 0x0101010101010101ULL * static_cast<unsigned char>(zero), difference = static_cast<unsigned char>(zero ^ one);
-				const std::size_t type_bitwidth = sizeof(storage_type) * 8;
-
-				#ifdef _MSC_VER // MSVC complains about value being shifted by 8 if storage_type is char in inner loop, even though the loop will never get to a second iteration
-					#pragma warning ( push )
-					#pragma warning ( disable : 4333 ) 
-				#endif	
-
-				for (std::size_t index = 0, end = ((total_size + type_bitwidth - 1) / type_bitwidth); index != end; ++index)
+		template <bool most_significant_first, typename storage_type, class char_type>
+		PLF_CONSTFUNC void bits_to_chars(const storage_type *buffer, char_type * const output, const char_type zero, char_type one, const std::size_t total_size)
+		{
+			#ifdef PLF_64BIT_SUPPORT
+				if PLF_CONSTEXPR (sizeof(zero) == 1)
 				{
-					if (buffer[index] == 0) continue; // The string is already filled with zero characters
+					// Writes each bit as a character, 8 bits at a time, with each byte of a 64-bit integer holding one character. The characters are written one byte at a time by shifting, so the result does not depend on the byte order, and compilers merge the 8 stores into one. char types larger than 8-bit are possible to do via SWAR as well, but doing so elegantly creates optimisation issues with pre-C++20 compilers (since if constexpr can't eliminate branches). As such this technique should not be used when sizeof(char_type) > 1. By Michiel van Slobbe (https://github.com/mvanslobbe)
+					// Byte n of the mask (n = 0 is the least significant byte) keeps bit 7 - n of the source byte when the most significant bit comes first, or bit n otherwise. Byte n of the result becomes character n of the 8 written.
+					// zeros is the zero character in all 8 bytes.
+					const std::uint_least64_t mask = most_significant_first ? 0x0102040810204080ULL : 0x8040201008040201ULL;
+					const std::uint_least64_t zeros = 0x0101010101010101ULL * static_cast<unsigned char>(zero), difference = static_cast<unsigned char>(zero ^ one);
+					const std::size_t type_bitwidth = sizeof(storage_type) * 8;
 
-					const std::size_t bit_index = index * type_bitwidth, bits = (total_size - bit_index < type_bitwidth) ? total_size - bit_index : type_bitwidth;
-					storage_type value = buffer[index];
-					std::size_t subindex = 0;
+					#ifdef _MSC_VER // MSVC complains about value being shifted by 8 if storage_type is char in inner loop, even though the loop will never get to a second iteration
+						#pragma warning ( push )
+						#pragma warning ( disable : 4333 )
+					#endif
 
-					for (; subindex + 8 <= bits; subindex += 8, value = static_cast<storage_type>(value >> 8))
+					for (std::size_t index = 0, end = ((total_size + type_bitwidth - 1) / type_bitwidth); index != end; ++index)
 					{
-						// Multiplying by 0x0101010101010101 copies the low byte of value into all 8 bytes, and the mask leaves each byte either 0 or a single bit (at most 0x80).
-						// Adding 0x7F to each byte then sets its top bit (0x80) only if the byte was not 0. The largest sum is 0x80 + 0x7F = 0xFF, so nothing carries into the next byte.
-						const uint_least64_t spread = ((static_cast<uint_least64_t>(value & 0xFF) * 0x0101010101010101ULL) & mask) + 0x7F7F7F7F7F7F7F7FULL;
-						// 0x8080808080808080 keeps the top bit of each byte and >> 7 moves it to the bottom, so each byte is 1 for a set bit and 0 otherwise.
-						// Multiplying by (zero ^ one) turns each 1 into (zero ^ one), again without carries, and XOR-ing with zeros gives zero ^ (zero ^ one) == one for set bits and zero for the rest.
-						const uint_least64_t characters = zeros ^ (((spread & 0x8080808080808080ULL) >> 7) * difference);
-						char_type * const destination = output + (most_significant_first ? total_size - (bit_index + subindex + 8) : bit_index + subindex);
-						destination[0] = static_cast<char_type>(characters >> 0);
-						destination[1] = static_cast<char_type>(characters >> 8);
-						destination[2] = static_cast<char_type>(characters >> 16);
-						destination[3] = static_cast<char_type>(characters >> 24);
-						destination[4] = static_cast<char_type>(characters >> 32);
-						destination[5] = static_cast<char_type>(characters >> 40);
-						destination[6] = static_cast<char_type>(characters >> 48);
-						destination[7] = static_cast<char_type>(characters >> 56);
+						if (buffer[index] == 0) continue; // The string is already filled with zero characters
+
+						const std::size_t bit_index = index * type_bitwidth, bits = (total_size - bit_index < type_bitwidth) ? total_size - bit_index : type_bitwidth;
+						storage_type value = buffer[index];
+						std::size_t subindex = 0;
+
+						for (; subindex + 8 <= bits; subindex += 8, value = static_cast<storage_type>(value >> 8))
+						{
+							// Multiplying by 0x0101010101010101 copies the low byte of value into all 8 bytes, and the mask leaves each byte either 0 or a single bit (at most 0x80).
+							// Adding 0x7F to each byte then sets its top bit (0x80) only if the byte was not 0. The largest sum is 0x80 + 0x7F = 0xFF, so nothing carries into the next byte.
+							const std::uint_least64_t spread = ((static_cast<std::uint_least64_t>(value & 0xFF) * 0x0101010101010101ULL) & mask) + 0x7F7F7F7F7F7F7F7FULL;
+							// 0x8080808080808080 keeps the top bit of each byte and >> 7 moves it to the bottom, so each byte is 1 for a set bit and 0 otherwise.
+							// Multiplying by (zero ^ one) turns each 1 into (zero ^ one), again without carries, and XOR-ing with zeros gives zero ^ (zero ^ one) == one for set bits and zero for the rest.
+							const std::uint_least64_t characters = zeros ^ (((spread & 0x8080808080808080ULL) >> 7) * difference);
+							char_type * const destination = output + (most_significant_first ? total_size - (bit_index + subindex + 8) : bit_index + subindex);
+							destination[0] = static_cast<char_type>(characters >> 0);
+							destination[1] = static_cast<char_type>(characters >> 8);
+							destination[2] = static_cast<char_type>(characters >> 16);
+							destination[3] = static_cast<char_type>(characters >> 24);
+							destination[4] = static_cast<char_type>(characters >> 32);
+							destination[5] = static_cast<char_type>(characters >> 40);
+							destination[6] = static_cast<char_type>(characters >> 48);
+							destination[7] = static_cast<char_type>(characters >> 56);
+						}
+
+						for (; subindex != bits; ++subindex, value = static_cast<storage_type>(value >> 1))
+						{
+							output[most_significant_first ? total_size - (bit_index + subindex + 1) : bit_index + subindex] = (value & 1) ? one : zero;
+						}
 					}
 
-					for (; subindex != bits; ++subindex, value = static_cast<storage_type>(value >> 1))
-					{
-						output[most_significant_first ? total_size - (bit_index + subindex + 1) : bit_index + subindex] = (value & 1) ? one : zero;
+					#ifdef _MSC_VER
+						#pragma warning ( pop )
+					#endif
+				}
+				else
+			#endif
+			{
+				one -= zero;
+
+				for (std::size_t index = 0, end = PLF_ARRAY_CAPACITY; index != end; ++index)
+				{
+		 			if (buffer[index] != 0)
+		 			{
+		 				const std::size_t string_index = index * PLF_TYPE_BITWIDTH;
+		 				const storage_type value = buffer[index];
+
+						for (storage_type subindex = 0, sub_end = PLF_TYPE_BITWIDTH; subindex != sub_end && (string_index + subindex) != total_size; ++subindex)
+						{
+							output[most_significant_first ? total_size - (string_index + subindex + 1) : string_index + subindex] = zero + static_cast<char_type>(((value >> subindex) & storage_type(1)) * one);
+						}
 					}
 				}
-
-				#ifdef _MSC_VER
-					#pragma warning ( pop )
-				#endif	
 			}
-		#endif
+		}
+
 
 	} // plf namespace
 
@@ -672,28 +701,27 @@
 #if defined(PLF_INCLUDE_UNINITIALIZED_TOOLS) && !defined(PLF_UNINITIALIZED_TOOLS)
 	#define PLF_UNINITIALIZED_TOOLS
 
-	#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_VOIDT_SUPPORT)
-		#include <type_traits> // void_t, false_type
+	#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
 		#include <utility> // declval
 	#endif
 
-	// Note: plf::uninitialized_move relies on PLF_TOOLS for plf::make_move_iterator, hence <memory> is already included at this point
+	// Note: <memory> already included at top of header
 
 	namespace plf
 	{
 
 		// Allocator-aware uninitialized_copy/move/fill_n:
 
-		// Template to check whether an allocator has a custom construct function, or just relies on allocator_traits (eg. std::allocator since C++20):
-		#ifdef PLF_VOIDT_SUPPORT
-			template<typename allocator_type, typename = std::void_t<>>
-			struct allocator_has_construct : std::false_type {};
+		// Template to check whether an allocator has a custom construct function, or just relies on allocator_traits (eg. std::allocator since C++20).
+		// Test the actual destination pointer and construction argument types: allocators may provide type-specific construct overloads.
+		#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
+			template<typename allocator_type, typename pointer_type, typename argument_type, typename = std::void_t<> >
+ 			struct allocator_has_construct : std::false_type {};
 
-			// Tests for dummy type int:
-			template<typename allocator_type>
-			struct allocator_has_construct< allocator_type, std::void_t<decltype(std::declval<allocator_type&>().construct(std::declval<int*>(), std::declval<int>()))> > : std::true_type {};
-		#endif
-
+			template<typename allocator_type, typename pointer_type, typename argument_type>
+			struct allocator_has_construct< allocator_type, pointer_type, argument_type,
+				std::void_t<decltype(std::declval<allocator_type &>().construct(std::declval<pointer_type>(), std::declval<argument_type>()))> > : std::true_type {};
+ 		#endif
 
 
 		template <class allocator_type, class iterator_type, class iterator_type2>
@@ -703,18 +731,51 @@
 		#endif
 			allocator_type &alloc)
 		{
-			#ifdef PLF_VOIDT_SUPPORT
-				if PLF_CONSTEXPR_NOT_CONSTEVAL(!allocator_has_construct<allocator_type>::value) // If allocator has no construct method, we can take advantage of optimized routines for POD types
-				{
+			#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
+				if PLF_CONSTEXPR_NOT_CONSTEVAL((!allocator_has_construct<allocator_type, typename std::iterator_traits<iterator_type>::pointer, typename std::iterator_traits<iterator_type>::value_type>::value))
+				{ // If allocator has no matching construct method, use the optimized standard routine
 					std::uninitialized_copy(begin, end, destination);
 				}
 				else
 			#endif
 			{
-				for (; begin != end; ++begin, ++destination)
-				{
-					PLF_CONSTRUCT(allocator_type, alloc, destination, *begin);
-				}
+				#ifdef PLF_EXCEPTIONS_SUPPORT
+					#ifdef PLF_TYPE_TRAITS_SUPPORT
+						if PLF_CONSTEXPR (std::is_nothrow_copy_constructible<typename std::iterator_traits<iterator_type>::value_type>::value)
+						{
+							for (; begin != end; ++begin, ++destination)
+							{
+								PLF_CONSTRUCT(allocator_type, alloc, destination, *begin);
+							}
+						}
+						else
+					#endif
+					{
+						iterator_type2 current = destination;
+
+						try
+						{
+							for (; begin != end; ++begin, ++destination)
+							{
+								PLF_CONSTRUCT(allocator_type, alloc, destination, *begin);
+							}
+						}
+						catch(...)
+						{
+							for (; current != destination; ++current)
+							{
+								PLF_DESTROY(allocator_type, alloc, current);
+							}
+
+							throw;
+						}
+					}
+				#else
+					for (; begin != end; ++begin, ++destination)
+					{
+						PLF_CONSTRUCT(allocator_type, alloc, destination, *begin);
+					}
+				#endif
 			}
 		}
 
@@ -737,18 +798,51 @@
 		#endif
 			allocator_type &alloc)
 		{
-			#ifdef PLF_VOIDT_SUPPORT
-				if PLF_CONSTEXPR_NOT_CONSTEVAL(!allocator_has_construct<allocator_type>::value)
+			#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
+				if PLF_CONSTEXPR_NOT_CONSTEVAL((!allocator_has_construct<allocator_type, element_type *, element_type>::value))
 				{
 					std::uninitialized_fill_n(begin, size, element);
 				}
 				else
 			#endif
 			{
-				for (; size != 0; ++begin, --size)
-				{
-					PLF_CONSTRUCT(allocator_type, alloc, begin, element);
-				}
+				#ifdef PLF_EXCEPTIONS_SUPPORT
+					#ifdef PLF_TYPE_TRAITS_SUPPORT
+						if PLF_CONSTEXPR (std::is_nothrow_copy_constructible<typename std::iterator_traits<iterator_type>::value_type>::value)
+						{
+							for (; size != 0; ++begin, --size)
+							{
+								PLF_CONSTRUCT(allocator_type, alloc, begin, element);
+							}
+						}
+						else
+					#endif
+					{
+						iterator_type current = begin;
+
+						try
+						{
+							for (; size != 0; ++begin, --size)
+							{
+								PLF_CONSTRUCT(allocator_type, alloc, begin, element);
+							}
+						}
+						catch(...)
+						{
+							for (; current != begin; ++current)
+							{
+								PLF_DESTROY(allocator_type, alloc, current);
+							}
+
+							throw;
+						}
+					}
+				#else
+					for (; size != 0; ++begin, --size)
+					{
+						PLF_CONSTRUCT(allocator_type, alloc, begin, element);
+					}
+				#endif
 			}
 		}
 
