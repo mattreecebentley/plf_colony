@@ -44,6 +44,7 @@
 #ifdef PLF_TYPE_TRAITS_SUPPORT
 	#include <cstddef> // offsetof, used in blank()
 	#include <type_traits> // std::is_trivially_destructible, type_identity_t, etc
+	#include <iterator> // iterator_traits
 #endif
 
 #include <utility> // std::pair, std::move
@@ -399,9 +400,23 @@ private:
 	{
 		if (size != 0)
 		{
-			reserve(size);
-			end_iterator.group_pointer->next_group = unused_groups_head;
-			fill_unused_groups(size, element, 0, NULL, begin_iterator.group_pointer);
+			#ifdef PLF_EXCEPTIONS_SUPPORT
+				try
+				{
+					reserve(size);
+					end_iterator.group_pointer->next_group = unused_groups_head;
+					fill_unused_groups(size, element, 0, NULL, begin_iterator.group_pointer);
+				}
+				catch(...)
+				{
+					destroy_all_data();
+					throw;
+				}
+			#else
+				reserve(size);
+				end_iterator.group_pointer->next_group = unused_groups_head;
+				fill_unused_groups(size, element, 0, NULL, begin_iterator.group_pointer);
+			#endif
 		}
 	}
 
@@ -412,10 +427,32 @@ private:
 	{
 		if (size != 0)
 		{
-			reserve(size);
-			end_iterator.group_pointer->next_group = unused_groups_head;
-			range_fill_unused_groups(size, it, 0, NULL, begin_iterator.group_pointer);
+			#ifdef PLF_EXCEPTIONS_SUPPORT
+				try
+				{
+					reserve(size);
+					end_iterator.group_pointer->next_group = unused_groups_head;
+					range_fill_unused_groups(size, it, 0, NULL, begin_iterator.group_pointer);
+				}
+				catch(...)
+				{
+					destroy_all_data();
+					throw;
+				}
+			#else
+				reserve(size);
+				end_iterator.group_pointer->next_group = unused_groups_head;
+				range_fill_unused_groups(size, it, 0, NULL, begin_iterator.group_pointer);
+			#endif
 		}
+	}
+
+
+
+	template <class iterator_type, class iterator_type2>
+	void range_insert_slow (iterator_type first, const iterator_type2 last) // for input-only ranges - different types in order to match sentinels in ranges
+	{
+		for (; first != last; ++first) insert(*first);
 	}
 
 
@@ -721,7 +758,20 @@ public:
 		tuple_allocator(*this)
 	{
 		check_capacities_conformance(block_limits);
-		assign<iterator_type>(first, last);
+
+		#ifdef PLF_EXCEPTIONS_SUPPORT
+			try
+			{
+				assign<iterator_type>(first, last);
+			}
+			catch(...)
+			{
+				destroy_all_data();
+				throw;
+			}
+		#else
+			assign<iterator_type>(first, last);
+		#endif
 	}
 
 
@@ -744,7 +794,19 @@ public:
 		skipfield_allocator(*this),
 		tuple_allocator(*this)
 	{
-		assign<iterator_type>(first, last);
+		#ifdef PLF_EXCEPTIONS_SUPPORT
+			try
+			{
+				assign<iterator_type>(first, last);
+			}
+			catch(...)
+			{
+				destroy_all_data();
+				throw;
+			}
+		#else
+			assign<iterator_type>(first, last);
+		#endif
 	}
 
 
@@ -796,7 +858,27 @@ public:
 			tuple_allocator(*this)
 		{
 			check_capacities_conformance(block_limits);
-			reserve_and_range_fill(static_cast<size_type>(std::ranges::distance(rg)), std::ranges::begin(rg));
+
+			if constexpr (!is_single_pass_range<range_type>)
+			{
+				reserve_and_range_fill(static_cast<size_type>(std::ranges::distance(rg)), std::ranges::begin(rg));
+			}
+			else
+			{
+				#ifdef PLF_EXCEPTIONS_SUPPORT
+					try
+					{
+						range_insert_slow(std::ranges::begin(rg), std::ranges::end(rg));
+					}
+					catch(...)
+					{
+						destroy_all_data();
+						throw;
+					}
+				#else
+					range_insert_slow(std::ranges::begin(rg), std::ranges::end(rg));
+				#endif
+			}
 		}
 
 
@@ -1371,13 +1453,15 @@ private:
 				{
 					try
 					{
-						PLF_EMPLACE_ELEMENT(end_iterator.element_pointer++);
+						PLF_EMPLACE_ELEMENT(end_iterator.element_pointer);
 					}
 					catch (...)
 					{
 						reset();
 						throw;
 					}
+
+					++end_iterator.element_pointer;
 				}
 			#endif
 
@@ -2145,7 +2229,16 @@ public:
 		void insert (const typename plf::enable_if<!std::numeric_limits<iterator_type>::is_integer, iterator_type>::type first, const iterator_type last)
 	#endif
 	{
-		range_insert(first, static_cast<size_type>(std::distance(first, last)));
+		#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_VARIADICS_SUPPORT)
+			if PLF_CONSTEXPR (!is_input_only_iterator<iterator_type>)
+			{
+				range_insert(first, static_cast<size_type>(std::distance(first, last)));
+			}
+			else
+		#endif
+		{
+			range_insert_slow(first, last);
+		}
 	}
 
 
@@ -2172,7 +2265,16 @@ public:
 		template <class iterator_type>
 		void insert (const std::move_iterator<iterator_type> first, const std::move_iterator<iterator_type> last)
 		{
-			range_insert(first, static_cast<size_type>(std::distance(first.base(), last.base())));
+			#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_VARIADICS_SUPPORT)
+				if PLF_CONSTEXPR (!is_input_only_iterator<iterator_type>)
+				{
+					range_insert(first, static_cast<size_type>(std::distance(first.base(), last.base())));
+				}
+				else
+			#endif
+			{
+				range_insert_slow(first, last);
+			}
 		}
 	#endif
 
@@ -2190,10 +2292,17 @@ public:
 
 
 	#ifdef PLF_CPP20_SUPPORT
-		template<plf::compatible_range<element_type> range_type>
+	 	template <plf::compatible_range<element_type> range_type>
 		void insert_range(range_type &&the_range)
 		{
-			range_insert(std::ranges::begin(the_range), static_cast<size_type>(std::ranges::distance(the_range)));
+			if constexpr (!is_single_pass_range<range_type>)
+			{
+				range_insert(std::ranges::begin(the_range), static_cast<size_type>(std::ranges::distance(the_range)));
+			}
+			else
+			{
+				range_insert_slow(std::ranges::begin(the_range), std::ranges::end(the_range));
+			}
 		}
 	#endif
 
@@ -2984,6 +3093,16 @@ private:
 
 
 
+	template <class iterator_type>
+	void range_assign_slow(iterator_type first, const iterator_type last)
+	{
+		clear();
+		range_insert_slow(first, last);
+	}
+
+
+
+
 public:
 
 	// Range assign:
@@ -2995,7 +3114,16 @@ public:
 		void assign(const typename plf::enable_if<!std::numeric_limits<iterator_type>::is_integer, iterator_type>::type first, const iterator_type last)
 	#endif
 	{
-		range_assign(first, static_cast<size_type>(std::distance(first, last)));
+		#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_VARIADICS_SUPPORT)
+			if PLF_CONSTEXPR (!is_input_only_iterator<iterator_type>)
+			{
+				range_assign(first, static_cast<size_type>(std::distance(first, last)));
+			}
+			else
+		#endif
+		{
+			range_assign_slow(first, last);
+		}
 	}
 
 
@@ -3023,7 +3151,16 @@ public:
 		template <class iterator_type>
 		void assign (const std::move_iterator<iterator_type> &first, const std::move_iterator<iterator_type> &last)
 		{
-			range_assign(first, static_cast<size_type>(std::distance(first.base(), last.base())));
+			#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_VARIADICS_SUPPORT)
+				if PLF_CONSTEXPR (!is_input_only_iterator<iterator_type>)
+				{
+					range_assign(first, static_cast<size_type>(std::distance(first.base(), last.base())));
+				}
+				else
+			#endif
+			{
+				range_assign_slow(first, last);
+			}
 		}
 	#endif
 
@@ -3044,7 +3181,14 @@ public:
 		template<plf::compatible_range<element_type> range_type>
 		void assign_range(range_type &&the_range)
 		{
-			range_assign(std::ranges::begin(the_range), static_cast<size_type>(std::ranges::distance(the_range)));
+			if constexpr (!is_single_pass_range<range_type>)
+			{
+				range_assign(std::ranges::begin(the_range), static_cast<size_type>(std::ranges::distance(the_range)));
+			}
+			else
+			{
+				range_assign_slow(std::ranges::begin(the_range), std::ranges::end(the_range));
+			}
 		}
 
 
@@ -4283,18 +4427,22 @@ public:
 		{
 			pointer sort_array = pointer_cast<pointer>(get_free_space<element_type>());
 			const bool need_to_allocate = (sort_array == NULL);
-
-			if (need_to_allocate)
-			{
-				sort_array = PLF_ALLOCATE(allocator_type, *this, total_size, end_iterator.skipfield_pointer);
-			}
+			if (need_to_allocate) sort_array = PLF_ALLOCATE(allocator_type, *this, total_size, end_iterator.skipfield_pointer);
 
 			const pointer end = sort_array + total_size;
 
 			#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
-				if PLF_CONSTEXPR (!((!std::is_trivially_copy_constructible<element_type>::value && std::is_nothrow_move_constructible<element_type>::value) || std::is_nothrow_copy_constructible<element_type>::value)) // A copy may throw - plf::uninitialized_copy uses std::uninitialized_copy if the allocator has no construct() (eg. std::allocator from C++20), which destroys the copies already made. Otherwise it is the same construction loop as visit() below
+				if PLF_CONSTEXPR (!(std::is_nothrow_move_constructible<element_type>::value || std::is_nothrow_copy_constructible<element_type>::value)) // A copy may throw - plf::uninitialized_copy uses std::uninitialized_copy if the allocator has no construct() (eg. std::allocator from C++20), which destroys the copies already made. Otherwise it is the same construction loop as visit() below
 				{
-					plf::uninitialized_copy(begin_iterator, end_iterator, sort_array, static_cast<allocator_type &>(*this));
+					try
+					{
+						plf::uninitialized_copy(begin_iterator, end_iterator, sort_array, static_cast<allocator_type &>(*this));
+					}
+					catch (...)
+					{
+						if (need_to_allocate) PLF_DEALLOCATE(allocator_type, *this, sort_array, total_size);
+						throw;
+					}
 				}
 				else
 			#endif
@@ -4304,35 +4452,25 @@ public:
 
 
 			#ifdef PLF_EXCEPTIONS_SUPPORT
-				#ifdef PLF_TYPE_TRAITS_SUPPORT
-					if PLF_CONSTEXPR (std::is_trivially_copyable<element_type>::value)
-					{
-						PLF_SORT_FUNCTION(sort_array, end, compare);
-						iterator::visit(begin_iterator, end_iterator, sort_array_assigner(sort_array)); // included in catch in case copying back throws
-					}
-					else
-				#endif
+				try
 				{
-					try
+					PLF_SORT_FUNCTION(sort_array, end, compare); // Even if the type is nothrow_assignable, the compare function may throw
+					iterator::visit(begin_iterator, end_iterator, sort_array_assigner(sort_array)); // included in catch in case copying back throws
+				}
+				catch(...)
+				{
+					#ifdef PLF_TYPE_TRAITS_SUPPORT
+						if (!std::is_trivially_destructible<element_type>::value)
+					#endif
 					{
-						PLF_SORT_FUNCTION(sort_array, end, compare);
-						iterator::visit(begin_iterator, end_iterator, sort_array_assigner(sort_array)); // included in catch in case copying back throws
-					}
-					catch(...)
-					{
-						#ifdef PLF_TYPE_TRAITS_SUPPORT
-							if (!std::is_trivially_destructible<element_type>::value)
-						#endif
+						for (element_type *current = sort_array; current != end; ++current) // Destroy temporary copies
 						{
-							for (element_type *current = sort_array; current != end; ++current) // Destroy temporary copies
-							{
-								PLF_DESTROY(allocator_type, *this, current);
-							}
+							PLF_DESTROY(allocator_type, *this, current);
 						}
-
-						if (need_to_allocate) PLF_DEALLOCATE(allocator_type, *this, sort_array, total_size);
-						throw;
 					}
+
+					if (need_to_allocate) PLF_DEALLOCATE(allocator_type, *this, sort_array, total_size);
+					throw;
 				}
 			#else
 				PLF_SORT_FUNCTION(sort_array, end, compare);
@@ -4356,42 +4494,27 @@ public:
  		{
 			tuple_pointer_type sort_array = pointer_cast<tuple_pointer_type>(get_free_space<item_index_tuple>());
 			const bool need_to_allocate = (sort_array == NULL);
-
-			if (need_to_allocate)
-			{
-				sort_array = PLF_ALLOCATE(tuple_allocator_type, tuple_allocator, total_size, end_iterator.skipfield_pointer);
-			}
+			if (need_to_allocate) sort_array = PLF_ALLOCATE(tuple_allocator_type, tuple_allocator, total_size, end_iterator.skipfield_pointer);
 
 			// Construct pointers to all elements in the sequence:
 			const tuple_pointer_type tuple_pointer = iterator::visit(begin_iterator, end_iterator, sort_tuple_constructor(tuple_allocator, sort_array)).second.tuple_pointer;
 
-
-			// Now, sort the pointers by the values they point to:
-			PLF_SORT_FUNCTION(sort_array, tuple_pointer, sort_dereferencer<comparison_function>(compare)); // C++ pointers guaranteed not to throw exceptions upon copying
-
-
-			// Sort the actual elements via the tuple array:
-
 			#ifdef PLF_EXCEPTIONS_SUPPORT
-				#ifdef PLF_TYPE_TRAITS_SUPPORT
-					if PLF_CONSTEXPR (std::is_trivially_copyable<element_type>::value)
-					{
-			         sort_via_tuples(sort_array, tuple_pointer);
-					}
-					else
-				#endif
+				try
 				{
-					try
-					{
-			         sort_via_tuples(sort_array, tuple_pointer);
-					}
-					catch(...)
-					{
-						if (need_to_allocate) PLF_DEALLOCATE(tuple_allocator_type, tuple_allocator, sort_array, total_size);
-						throw;
-					}
+					// Now, sort the pointers by the values they point to:
+					PLF_SORT_FUNCTION(sort_array, tuple_pointer, sort_dereferencer<comparison_function>(compare));
+
+					// Sort the actual elements via the tuple array:
+		         sort_via_tuples(sort_array, tuple_pointer);
+				}
+				catch(...)
+				{
+					if (need_to_allocate) PLF_DEALLOCATE(tuple_allocator_type, tuple_allocator, sort_array, total_size);
+					throw;
 				}
 			#else
+				PLF_SORT_FUNCTION(sort_array, tuple_pointer, sort_dereferencer<comparison_function>(compare));
 	         sort_via_tuples(sort_array, tuple_pointer);
 			#endif
 
@@ -4526,22 +4649,43 @@ public:
 	struct colony_data : public uchar_allocator_type
 	{
 		aligned_pointer_type * const block_pointers; 	// array of pointers to element memory blocks
-		unsigned char * * const bitfield_pointers;		// array of pointers to bitfields in the form of unsigned char arrays representing whether an element is erased or not (0 for erased).
-		size_t * const block_capacities; 				// array of the number of elements in each memory block
+		unsigned char * * bitfield_pointers;		// array of pointers to bitfields in the form of unsigned char arrays representing whether an element is erased or not (0 for erased).
+		size_t * block_capacities; 				// array of the number of elements in each memory block
 		const size_t number_of_blocks;					// size of each of the arrays above
 
 
 		colony_data(const typename colony::size_type size) :
-			block_pointers(pointer_cast<aligned_pointer_type *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(aligned_pointer_type), NULL))),
-			bitfield_pointers(pointer_cast<unsigned char **>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(unsigned char *), NULL))),
-			block_capacities(pointer_cast<size_t *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(size_t), NULL))),
-			number_of_blocks(size)
-		{}
+		#ifdef PLF_EXCEPTIONS_SUPPORT
+				block_pointers(pointer_cast<aligned_pointer_type *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(aligned_pointer_type), NULL))),
+				bitfield_pointers(NULL),
+	         block_capacities(NULL),
+				number_of_blocks(size)
+			{
+				try
+				{
+					bitfield_pointers = pointer_cast<unsigned char **>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(unsigned char *), NULL));
+					block_capacities = pointer_cast<size_t *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(size_t), NULL));
+				}
+				catch(...) // one of the two allocations above has failed
+				{
+	            PLF_DEALLOCATE(uchar_allocator_type, *this, pointer_cast<unsigned char *>(block_pointers), number_of_blocks * sizeof(aligned_pointer_type));
+	            if (bitfield_pointers != NULL) PLF_DEALLOCATE(uchar_allocator_type, *this, pointer_cast<unsigned char *>(bitfield_pointers), number_of_blocks * sizeof(unsigned char *));
+					throw;
+	   		}
+			}
+		#else
+				block_pointers(pointer_cast<aligned_pointer_type *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(aligned_pointer_type), NULL))),
+				bitfield_pointers(pointer_cast<unsigned char **>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(unsigned char *), NULL))),
+				block_capacities(pointer_cast<size_t *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(size_t), NULL))),
+				number_of_blocks(size)
+			{}
+		#endif
 
 
-		~colony_data()
+
+		void destroy_all_data(const size_t constructed_blocks)
 		{
-			for (size_t index = 0; index != number_of_blocks; ++index)
+			for (size_t index = 0; index != constructed_blocks; ++index)
 			{
 				PLF_DEALLOCATE(uchar_allocator_type, *this, bitfield_pointers[index], (block_capacities[index] + 7) / 8);
 			}
@@ -4549,6 +4693,13 @@ public:
 			PLF_DEALLOCATE(uchar_allocator_type, *this, pointer_cast<unsigned char *>(block_pointers), number_of_blocks * sizeof(aligned_pointer_type));
 			PLF_DEALLOCATE(uchar_allocator_type, *this, pointer_cast<unsigned char *>(bitfield_pointers), number_of_blocks * sizeof(unsigned char *));
 			PLF_DEALLOCATE(uchar_allocator_type, *this, pointer_cast<unsigned char *>(block_capacities), number_of_blocks * sizeof(size_t));
+		}
+
+
+
+		~colony_data()
+		{
+			destroy_all_data(number_of_blocks);
 		}
 	};
 
@@ -4591,13 +4742,31 @@ public:
 		colony_data *data = new colony_data(group_count);
 		size_t group_number = 0;
 
-		for (group_pointer_type current_group = begin_iterator.group_pointer; current_group != end_iterator.group_pointer; current_group = current_group->next_group, ++group_number)
-		{
-			setup_data_cell(data, current_group, current_group->capacity, group_number);
-		}
+		#ifdef PLF_EXCEPTIONS_SUPPORT
+			try
+			{
+				for (group_pointer_type current_group = begin_iterator.group_pointer; current_group != end_iterator.group_pointer; current_group = current_group->next_group, ++group_number)
+				{
+					setup_data_cell(data, current_group, current_group->capacity, group_number);
+				}
 
-		// Special case for end group:
-		setup_data_cell(data, end_iterator.group_pointer, static_cast<size_t>(end_iterator.element_pointer - end_iterator.group_pointer->front()), group_number);
+				// Special case for end group:
+				setup_data_cell(data, end_iterator.group_pointer, static_cast<size_t>(end_iterator.element_pointer - end_iterator.group_pointer->front()), group_number);
+			}
+			catch(...)
+			{
+				data->destroy_all_data(group_number);
+				throw;
+			}
+		#else
+			for (group_pointer_type current_group = begin_iterator.group_pointer; current_group != end_iterator.group_pointer; current_group = current_group->next_group, ++group_number)
+			{
+				setup_data_cell(data, current_group, current_group->capacity, group_number);
+			}
+
+			// Special case for end group:
+			setup_data_cell(data, end_iterator.group_pointer, static_cast<size_t>(end_iterator.element_pointer - end_iterator.group_pointer->front()), group_number);
+		#endif
 
 		return data;
 	}
@@ -5948,7 +6117,7 @@ void swap (plf::colony<element_type, allocator_type, priority> &a, plf::colony<e
 template <class element_type, class allocator_type, plf::priority priority, class predicate_function>
 typename plf::colony<element_type, allocator_type, priority>::size_type erase_if(plf::colony<element_type, allocator_type, priority> &container, predicate_function predicate)
 {
-	typedef typename plf::colony<element_type, allocator_type> colony;
+	typedef typename plf::colony<element_type, allocator_type, priority> colony;
 	typedef typename colony::const_iterator 	const_iterator;
 	typedef typename colony::size_type 			size_type;
 	size_type count = 0, non_matches = 0;

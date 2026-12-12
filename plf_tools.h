@@ -96,7 +96,9 @@
 			#if (__GNUC__ == 4 && __GNUC_MINOR__ >= 3) || __GNUC__ > 4
 				#define PLF_MOVE_SEMANTICS_SUPPORT
 				#define PLF_DECLTYPE_SUPPORT
-				#define PLF_VARIADICS_SUPPORT
+				#if __cplusplus >= 201402L
+					#define PLF_VARIADICS_SUPPORT // Although 4.3 supports this, it's only enabled on modern gcc vers when -std >= C++14
+				#endif
 			#endif
 			#if (__GNUC__ == 4 && __GNUC_MINOR__ >= 4) || __GNUC__ > 4
 				#define PLF_DEFAULT_SUPPORT
@@ -297,26 +299,35 @@
 	template <class destination_pointer_type, class source_pointer_type>
 	static PLF_CONSTFUNC destination_pointer_type pointer_cast(const source_pointer_type source_pointer) PLF_NOEXCEPT
 	{
-		#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_CPP20_SUPPORT) // constexpr necessary to avoid a branch for every call
-			if constexpr (std::is_same<destination_pointer_type, source_pointer_type>::value) // No cast needed - this also allows constant evaluation, where reinterpret_cast is not allowed
+		#ifdef PLF_CONSTEVAL_SUPPORT
+			if consteval
 			{
-				return source_pointer;
-			}
-			else if constexpr (std::is_pointer<destination_pointer_type>::value) // if it's a raw pointer, not a fancy pointer
-			{
-				if constexpr (std::is_pointer<source_pointer_type>::value)
-				{
-					return reinterpret_cast<destination_pointer_type>(source_pointer);
-				}
-				else
-				{
-					return reinterpret_cast<destination_pointer_type>(std::to_address(source_pointer));
-				}
+				return destination_pointer_type(std::to_address(source_pointer));
 			}
 			else
 		#endif
 		{
-			return destination_pointer_type(PLF_TO_ADDRESS(source_pointer));
+			#ifdef PLF_CPP20_SUPPORT // constexpr necessary to avoid a branch for every call
+				if constexpr (std::is_same<destination_pointer_type, source_pointer_type>::value) // No cast needed
+				{
+					return source_pointer;
+				}
+				else if constexpr (std::is_pointer<destination_pointer_type>::value) // raw pointer, not fancy pointer
+				{
+					if constexpr (std::is_pointer<source_pointer_type>::value)
+					{
+						return reinterpret_cast<destination_pointer_type>(source_pointer);
+					}
+					else
+					{
+						return reinterpret_cast<destination_pointer_type>(std::to_address(source_pointer));
+					}
+				}
+				else
+			#endif
+			{
+				return destination_pointer_type(PLF_TO_ADDRESS(source_pointer));
+			}
 		}
 	}
 
@@ -336,9 +347,7 @@
 #if (defined(PLF_INCLUDE_TOOLS) || defined(PLF_INCLUDE_UNINITIALIZED_TOOLS)) && !defined(PLF_TOOLS)  // uninitialized_tools uses plf::make_move_iterator, hence needs these tools
 	#define PLF_TOOLS
 
-	#ifdef PLF_MOVE_SEMANTICS_SUPPORT
-		#include <iterator> // move_iterator
-	#endif
+	#include <iterator> // move_iterator, iterator_traits
 
 	#ifdef PLF_CPP20_SUPPORT
 		#include <ranges>
@@ -427,6 +436,16 @@
 
 
 
+		#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_VARIADICS_SUPPORT)
+			template <typename iterator_type>
+			using category_type = typename std::iterator_traits<iterator_type>::iterator_category;
+
+			template <typename iterator_type>
+			static PLF_CONSTEXPR bool is_input_only_iterator = std::is_convertible<category_type<iterator_type>, std::input_iterator_tag>::value && !std::is_convertible<category_type<iterator_type>, std::forward_iterator_tag>::value;
+		#endif
+
+
+
 		#ifdef PLF_CPP20_SUPPORT
 			// For matching ranges which return input_iterator's and which match the container's element type:
 			template <typename range_type, class element_type>
@@ -435,6 +454,11 @@
 			// For non-C++23-compliant libraries which do not include std::ranges::from_range_t - this is so the rangesv3 constructor overloads will work unambiguously:
 			struct from_range_t {};
 			constexpr from_range_t from_range;
+
+
+			// For matching input-only ranges:
+			template <typename range_type>
+			static constexpr bool is_single_pass_range = std::ranges::input_range<range_type> && !std::ranges::forward_range<range_type>;
 		#endif
 
 	} // plf namepsace
