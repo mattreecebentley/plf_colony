@@ -269,8 +269,28 @@ jobs:
         with:
           version: ${{ matrix.settings.compiler.version }}
           platform: x64
+      - name: Install libc++
+        if: matrix.settings.compiler.type == 'CLANG' && startsWith(matrix.settings.lib, 'libc++')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libc++-${{ matrix.settings.compiler.version }}-dev \
+            libc++abi-${{ matrix.settings.compiler.version }}-dev \
+            libunwind-${{ matrix.settings.compiler.version }}-dev
       - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DCMAKE_CXX_STANDARD=${{ matrix.settings.compiler.std }}
+        run: |
+          EXTRA_FLAGS=""
+          if [[ "${{ matrix.settings.compiler.type }}" == "CLANG" && "${{ matrix.settings.lib }}" == libc++* ]]; then
+            EXTRA_FLAGS="-stdlib=libc++"
+          fi
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} \
+            -DCMAKE_C_COMPILER=${{ matrix.settings.compiler.cc }} \
+            -DCMAKE_CXX_COMPILER=${{ matrix.settings.compiler.cxx }} \
+            -DCMAKE_CXX_STANDARD=${{ matrix.settings.compiler.std }} \
+            -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+            -DCMAKE_CXX_FLAGS="${EXTRA_FLAGS}" \
+            -DCMAKE_EXE_LINKER_FLAGS="${EXTRA_FLAGS}"
       - name: Build
         # Build your program with the given configuration
         run: cmake --build build
