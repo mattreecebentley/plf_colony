@@ -86,7 +86,7 @@ if (${PLF_COLONY_IS_NOT_SUBPROJECT})
     )
 
     write_basic_package_version_file(
-        ${CMAKE_CURRENT_BINARY_DIR}/plf_colony-version.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/plf_colony-config-version.cmake
         VERSION ${PLF_COLONY_VERSION}
         COMPATIBILITY SameMajorVersion
         ARCH_INDEPENDENT
@@ -95,7 +95,7 @@ if (${PLF_COLONY_IS_NOT_SUBPROJECT})
     install(
         FILES
             ${CMAKE_CURRENT_BINARY_DIR}/plf_colony-config.cmake
-            ${CMAKE_CURRENT_BINARY_DIR}/plf_colony-version.cmake
+            ${CMAKE_CURRENT_BINARY_DIR}/plf_colony-config-version.cmake
         DESTINATION
             "${CMAKE_INSTALL_LIBDIR}/cmake/plf_colony"
     )
