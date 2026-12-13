@@ -257,7 +257,7 @@ jobs:
           version: ${{ matrix.settings.compiler.version }}
           platform: x64
       - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.configuration }}
+        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DCMAKE_CXX_STANDARD=${{ matrix.settings.compiler.std }}
       - name: Build
         # Build your program with the given configuration
         run: cmake --build build
