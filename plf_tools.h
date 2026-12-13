@@ -208,7 +208,7 @@
 			#define PLF_VOIDT_SUPPORT
 		#endif
 
-		#if __cplusplus >= 202001L && ((((defined(__clang__) && __clang_major__ >= 15) || (defined(__GNUC__) && (__GNUC__ >= 12))) && ((defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 170000) || (defined(__GLIBCXX__) &&	_GLIBCXX_RELEASE >= 12))) || (!defined(__clang__) && !defined(__GNUC__))) // detecting the library version is required so that, for example, std::to_address can be used when PLF_CPP20_SUPPORT is defined
+		#if __cplusplus >= 202002L && ((((defined(__clang__) && __clang_major__ >= 15) || (defined(__GNUC__) && (__GNUC__ >= 12))) && ((defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 170000) || (defined(__GLIBCXX__) &&	_GLIBCXX_RELEASE >= 12))) || (!defined(__clang__) && !defined(__GNUC__))) // detecting the library version is required so that, for example, std::to_address can be used when PLF_CPP20_SUPPORT is defined
 			#define PLF_CPP20_SUPPORT
 			#undef PLF_CONSTFUNC
 			#define PLF_CONSTFUNC constexpr
@@ -756,7 +756,7 @@
 			allocator_type &alloc)
 		{
 			#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
-				if PLF_CONSTEXPR_NOT_CONSTEVAL((!allocator_has_construct<allocator_type, typename std::iterator_traits<iterator_type>::pointer, typename std::iterator_traits<iterator_type>::value_type>::value))
+				if PLF_CONSTEXPR_NOT_CONSTEVAL((!allocator_has_construct<allocator_type, decltype(PLF_TO_ADDRESS(std::declval<iterator_type2>())), decltype(*std::declval<iterator_type &>())>::value))
 				{ // If allocator has no matching construct method, use the optimized standard routine
 					std::uninitialized_copy(begin, end, destination);
 				}
@@ -823,7 +823,7 @@
 			allocator_type &alloc)
 		{
 			#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
-				if PLF_CONSTEXPR_NOT_CONSTEVAL((!allocator_has_construct<allocator_type, element_type *, element_type>::value))
+				if PLF_CONSTEXPR_NOT_CONSTEVAL((!allocator_has_construct<allocator_type, decltype(PLF_TO_ADDRESS(std::declval<iterator_type>())), decltype((element))>::value))
 				{
 					std::uninitialized_fill_n(begin, size, element);
 				}

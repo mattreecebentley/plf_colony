@@ -25,6 +25,7 @@
 #undef PLF_VOIDT_SUPPORT
 #undef PLF_64BIT_SUPPORT
 
+#undef PLF_TO_ADDRESS
 
 #undef PLF_CONSTRUCT
 #undef PLF_DESTROY
@@ -39,7 +40,7 @@
 
 
 
-#if defined(_MSVC_LANG) && (_MSVC_LANG >= 202002L) && _MSC_VER < 1951
+#if (defined(_MSC_VER) && !defined(__clang__) && !defined(__GNUC__)) && _MSVC_LANG >= 202002L && _MSC_VER >= 1929 && _MSC_VER < 1951
 	#pragma warning ( pop )
 #endif
 

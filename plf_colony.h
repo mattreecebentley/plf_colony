@@ -346,7 +346,7 @@ private:
 
 	void check_capacities_conformance(const plf::limits capacities) const
 	{
-		PLF_CONSTFUNC plf::limits hard_capacities = block_capacity_hard_limits();
+		const plf::limits hard_capacities = block_capacity_hard_limits();
 
 		if (capacities.min < hard_capacities.min || capacities.min > capacities.max || capacities.max > hard_capacities.max)
 		{
@@ -1547,12 +1547,13 @@ private:
 				if PLF_CONSTEXPR ((!std::is_copy_constructible<element_type>::value && !std::is_nothrow_move_constructible<element_type>::value) || !std::is_nothrow_copy_constructible<element_type>::value) // to avoid unnecessary codegen, since this function will never be called if this line isn't true
 			#endif
 			{
-				const skipfield_type elements_constructed_before_exception = static_cast<skipfield_type>(end_iterator.element_pointer - end_iterator.group_pointer->front());
-				end_iterator.group_pointer->size = elements_constructed_before_exception;
-				end_iterator.skipfield_pointer = end_iterator.group_pointer->skipfield + elements_constructed_before_exception;
-				total_size += elements_constructed_before_exception;
+				const skipfield_type total_elements_in_group = static_cast<skipfield_type>(end_iterator.element_pointer - end_iterator.group_pointer->front()); // We can make the assumption that there are no erased element 'gaps' in the group because these are filled up (or absent) in any of the functions calling fill prior to the call
+				const skipfield_type previous_size = end_iterator.group_pointer->size;
+				end_iterator.group_pointer->size = total_elements_in_group;
+				end_iterator.skipfield_pointer = end_iterator.group_pointer->skipfield + total_elements_in_group;
+				total_size += total_elements_in_group - previous_size;
 
-				if (elements_constructed_before_exception == 0 && begin_iterator.group_pointer != end_iterator.group_pointer)
+				if (total_elements_in_group == 0 && begin_iterator.group_pointer != end_iterator.group_pointer)
 				{  // A group cannot be empty in this container unless it's in the unused_groups list or the only active group in the container. Otherwise various functions will fail including destroy_group(). Make the end group the previous (full) group and make this group an unused group:
 					end_iterator.group_pointer = end_iterator.group_pointer->previous_group;
 					end_iterator.element_pointer = end_iterator.group_pointer->past_back();
@@ -1707,19 +1708,21 @@ private:
 		for (end_iterator.group_pointer = current_group; end_iterator.group_pointer->capacity < size; end_iterator.group_pointer = end_iterator.group_pointer->next_group)
 		{
 			const skipfield_type capacity = end_iterator.group_pointer->capacity;
-			end_iterator.group_pointer->reset(capacity, end_iterator.group_pointer->next_group, previous_group, group_number++);
+			end_iterator.group_pointer->reset(0, end_iterator.group_pointer->next_group, previous_group, group_number++);
 			previous_group = end_iterator.group_pointer;
 			size -= static_cast<size_type>(capacity);
 			end_iterator.element_pointer = end_iterator.group_pointer->front();
 			fill(element, capacity);
+			end_iterator.group_pointer->size = capacity;
 		}
 
 		// Deal with final group (partial fill)
 		unused_groups_head = end_iterator.group_pointer->next_group;
-		end_iterator.group_pointer->reset(static_cast<skipfield_type>(size), NULL, previous_group, group_number);
+		end_iterator.group_pointer->reset(0, NULL, previous_group, group_number);
 		end_iterator.element_pointer = end_iterator.group_pointer->front();
 		end_iterator.skipfield_pointer = end_iterator.group_pointer->skipfield + size;
 		fill(element, static_cast<skipfield_type>(size));
+		end_iterator.group_pointer->size = static_cast<skipfield_type>(size);
 	}
 
 
@@ -1841,7 +1844,7 @@ public:
 private:
 
 	template <class iterator_type>
-	void range_fill(iterator_type &it, const skipfield_type size)
+	void range_fill_core(iterator_type &it, const skipfield_type size)
 	{
 		const aligned_pointer_type fill_end = end_iterator.element_pointer + size;
 
@@ -1895,49 +1898,22 @@ private:
 
 
 
-	// Overloads of range_fill for colony iterators, eg. in the copy constructor, which copy a source group at a time:
-	void range_fill(iterator &it, const skipfield_type size)
+	template <class iterator_type>
+	inline void range_fill(iterator_type &it, const skipfield_type size)
 	{
-		range_fill_from_colony(it, size);
+		range_fill_core<iterator_type>(it, size);
 	}
 
 
 
-	void range_fill(const_iterator &it, const skipfield_type size)
-	{
-		range_fill_from_colony(it, size);
-	}
-
-
-
-	#ifdef PLF_COLONY_SCAN_WORDS
-		struct fill_constructor // Used by range_copy_from_colony() - copies each element visit() passes it to the end of the colony, until the fill ends
-		{
-			colony &destination;
-			const aligned_pointer_type fill_end;
-
-			fill_constructor(colony &store_destination, const aligned_pointer_type store_fill_end) PLF_NOEXCEPT:
-				destination(store_destination),
-				fill_end(store_fill_end)
-			{}
-
-			bool operator() (const element_type &element) const
-			{
-				PLF_CONSTRUCT(allocator_type, static_cast<allocator_type &>(destination), pointer_cast<pointer>(destination.end_iterator.element_pointer), element);
-				return ++destination.end_iterator.element_pointer != fill_end;
-			}
-		};
-	#endif
-
-
-
-	template <class colony_iterator_type>
-	void range_fill_from_colony(colony_iterator_type &it, const skipfield_type size)
+	// Overload of range_fill for colony iterators, eg. in the copy constructor, which copy a source group at a time:
+	template <bool is_const>
+	void range_fill(colony_iterator<is_const> &it, const skipfield_type size)
 	{
 		#ifdef PLF_TYPE_TRAITS_SUPPORT
 			if PLF_CONSTEXPR (!std::is_nothrow_copy_constructible<element_type>::value) // Elements whose copy can throw, and move-only elements, are copied (or moved) one at a time by range_fill, with its try/catch. With more than one copy site, gcc does not inline eg. std::string's copy constructor, so copying a block at a time is slower for them
 			{
-				range_fill<colony_iterator_type>(it, size);
+				range_fill_core<colony_iterator<is_const>>(it, size);
 			}
 			else
 			{
@@ -1965,6 +1941,27 @@ private:
 
 
 
+	#ifdef PLF_COLONY_SCAN_WORDS
+		struct fill_constructor // Used by range_copy_from_colony() - copies each element visit() passes it to the end of the colony, until the fill ends
+		{
+			colony &destination;
+			const aligned_pointer_type fill_end;
+
+			fill_constructor(colony &store_destination, const aligned_pointer_type store_fill_end) PLF_NOEXCEPT:
+				destination(store_destination),
+				fill_end(store_fill_end)
+			{}
+
+			bool operator() (const element_type &element) const
+			{
+				PLF_CONSTRUCT(allocator_type, static_cast<allocator_type &>(destination), pointer_cast<pointer>(destination.end_iterator.element_pointer), element);
+				return ++destination.end_iterator.element_pointer != fill_end;
+			}
+		};
+	#endif
+
+
+
 	template <class colony_iterator_type>
 	void range_copy_from_colony(colony_iterator_type &it, const aligned_pointer_type fill_end)
 	{
@@ -1975,12 +1972,12 @@ private:
 			if (current.group_pointer->no_erasures()) // Copy the run of elements up to the end of current's group, or of the fill, as a plain array
 			{
 				const aligned_pointer_type run_end = (fill_end - end_iterator.element_pointer < current.group_pointer->past_back() - current.element_pointer) ? fill_end : end_iterator.element_pointer + (current.group_pointer->past_back() - current.element_pointer);
-				const_pointer source = pointer_cast<const_pointer>(current.element_pointer);
+				aligned_pointer_type source = current.element_pointer; // Advanced in aligned_element_struct units, matching the stride of the destination, rather than element_type units
 				const size_type run_length = static_cast<size_type>(run_end - end_iterator.element_pointer);
 
 				for (; end_iterator.element_pointer != run_end; ++end_iterator.element_pointer, ++source)
 				{
-					PLF_CONSTRUCT_ELEMENT(end_iterator.element_pointer, *source);
+					PLF_CONSTRUCT_ELEMENT(end_iterator.element_pointer, *pointer_cast<const_pointer>(source));
 				}
 
 				current.element_pointer += run_length - 1; // Then ++ moves current to the next element, as *current++ would have
@@ -2098,19 +2095,21 @@ private:
 		for (end_iterator.group_pointer = current_group; end_iterator.group_pointer->capacity < size; end_iterator.group_pointer = end_iterator.group_pointer->next_group)
 		{
 			const skipfield_type capacity = end_iterator.group_pointer->capacity;
-			end_iterator.group_pointer->reset(capacity, end_iterator.group_pointer->next_group, previous_group, group_number++);
+			end_iterator.group_pointer->reset(0, end_iterator.group_pointer->next_group, previous_group, group_number++);
 			previous_group = end_iterator.group_pointer;
 			size -= static_cast<size_type>(capacity);
 			end_iterator.element_pointer = end_iterator.group_pointer->front();
 			range_fill(it, capacity);
+			end_iterator.group_pointer->size = capacity;
 		}
 
 		// Deal with final group (partial fill)
 		unused_groups_head = end_iterator.group_pointer->next_group;
-		end_iterator.group_pointer->reset(static_cast<skipfield_type>(size), NULL, previous_group, group_number);
+		end_iterator.group_pointer->reset(0, NULL, previous_group, group_number);
 		end_iterator.element_pointer = end_iterator.group_pointer->front();
 		end_iterator.skipfield_pointer = end_iterator.group_pointer->skipfield + size;
 		range_fill(it, static_cast<skipfield_type>(size));
+		end_iterator.group_pointer->size = static_cast<skipfield_type>(size);
 	}
 
 
@@ -2945,150 +2944,155 @@ private:
 			return;
 		}
 
+		#ifdef PLF_TYPE_TRAITS_SUPPORT
+			if PLF_CONSTEXPR (!std::is_copy_assignable<element_type>::value) clear(); // This allows the first branch below to be taken, which avoids assignment
+		#else
+			clear(); // Allows non-copyable types like unique_pointer to be constructed instead, pre-c++17
+		#endif
+
 		if (total_size == 0)
 		{
 			prepare_groups_for_assign(size);
 			range_fill_unused_groups(size, it, 0, NULL, begin_iterator.group_pointer);
+			return;
 		}
-		else
+
+		erasure_groups_head = NULL;
+		total_size = 0;
+		begin_iterator.set_to_front_of_group();
+
+		for (iterator current(begin_iterator); current.group_pointer != NULL; current.group_pointer = current.group_pointer->next_group)
 		{
-			erasure_groups_head = NULL;
-			total_size = 0;
-			begin_iterator.set_to_front_of_group();
+			current.set_to_front_of_group();
+			current.group_pointer->free_list_head = std::numeric_limits<skipfield_type>::max();
 
-			for (iterator current(begin_iterator); current.group_pointer != NULL; current.group_pointer = current.group_pointer->next_group)
+			for (const aligned_pointer_type end = (current.group_pointer == end_iterator.group_pointer) ? end_iterator.element_pointer : current.group_pointer->past_back(); current.element_pointer != end;)
 			{
-				current.set_to_front_of_group();
-				current.group_pointer->free_list_head = std::numeric_limits<skipfield_type>::max();
-
-				for (const aligned_pointer_type end = (current.group_pointer == end_iterator.group_pointer) ? end_iterator.element_pointer : current.group_pointer->past_back(); current.element_pointer != end;)
+				if (*(current.skipfield_pointer) != 0)
 				{
-					if (*(current.skipfield_pointer) != 0)
-					{
-						skipfield_type skipblock_length = *(current.skipfield_pointer);
-						const_iterator next_element(current.group_pointer, current.element_pointer + skipblock_length, current.skipfield_pointer + skipblock_length);
-						skipblock_length = (skipblock_length > size) ? static_cast<skipfield_type>(size) : skipblock_length;
+					skipfield_type skipblock_length = *(current.skipfield_pointer);
+					const_iterator next_element(current.group_pointer, current.element_pointer + skipblock_length, current.skipfield_pointer + skipblock_length);
+					skipblock_length = (skipblock_length > size) ? static_cast<skipfield_type>(size) : skipblock_length;
 
-						for (const aligned_pointer_type fill_end = current.element_pointer + skipblock_length; current.element_pointer != fill_end; ++current.element_pointer)
-						{
-							#ifdef PLF_EXCEPTIONS_SUPPORT
-								#ifdef PLF_TYPE_TRAITS_SUPPORT
-									if PLF_CONSTEXPR (std::is_nothrow_copy_constructible<element_type>::value)
-									{
-										PLF_CONSTRUCT_ELEMENT(current.element_pointer, *it++);
-									}
-									else
-								#endif
-								{
-									try
-									{
-										PLF_CONSTRUCT_ELEMENT(current.element_pointer, *it++);
-									}
-									catch (...)
-									{
-										#ifdef PLF_TYPE_TRAITS_SUPPORT
-											if PLF_CONSTEXPR (!std::is_trivially_destructible<element_type>::value)
-										#endif
-										{
-											check_iterator_end_of_block(next_element);
-											destroy_remainder(next_element);
-										}
-
-										current.skipfield_pointer = current.group_pointer->skipfield + (current.element_pointer - current.group_pointer->front());
-										finish_range_assign(current);
-										throw;
-									}
-								}
-							#else
-								PLF_CONSTRUCT_ELEMENT(current.element_pointer, *it++);
-							#endif
-
-							++total_size;
-						}
-
-						current.skipfield_pointer += skipblock_length;
-
-						if ((size -= skipblock_length) == 0)
-						{
-							#ifdef PLF_TYPE_TRAITS_SUPPORT
-								if PLF_CONSTEXPR (!std::is_trivially_destructible<element_type>::value)
-							#endif
-							{
-								check_iterator_end_of_block(next_element);
-								destroy_remainder(next_element);
-							}
-
-							finish_range_assign(current);
-							return;
-						}
-					}
-					else
+					for (const aligned_pointer_type fill_end = current.element_pointer + skipblock_length; current.element_pointer != fill_end; ++current.element_pointer)
 					{
 						#ifdef PLF_EXCEPTIONS_SUPPORT
 							#ifdef PLF_TYPE_TRAITS_SUPPORT
-								if PLF_CONSTEXPR (std::is_nothrow_copy_assignable<element_type>::value)
+								if PLF_CONSTEXPR (std::is_nothrow_copy_constructible<element_type>::value)
 								{
-									*pointer_cast<pointer>(current.element_pointer) = *it++;
+									PLF_CONSTRUCT_ELEMENT(current.element_pointer, *it++);
 								}
 								else
 							#endif
 							{
 								try
 								{
-									*pointer_cast<pointer>(current.element_pointer) = *it++;
+									PLF_CONSTRUCT_ELEMENT(current.element_pointer, *it++);
 								}
 								catch (...)
 								{
 									#ifdef PLF_TYPE_TRAITS_SUPPORT
 										if PLF_CONSTEXPR (!std::is_trivially_destructible<element_type>::value)
 									#endif
-									destroy_remainder(current);
+									{
+										check_iterator_end_of_block(next_element);
+										destroy_remainder(next_element);
+									}
 
+									current.skipfield_pointer = current.group_pointer->skipfield + (current.element_pointer - current.group_pointer->front());
 									finish_range_assign(current);
 									throw;
 								}
 							}
 						#else
-							*pointer_cast<pointer>(current.element_pointer) = *it++;
+							PLF_CONSTRUCT_ELEMENT(current.element_pointer, *it++);
 						#endif
 
 						++total_size;
+					}
 
-						if (--size == 0)
+					current.skipfield_pointer += skipblock_length;
+
+					if ((size -= skipblock_length) == 0)
+					{
+						#ifdef PLF_TYPE_TRAITS_SUPPORT
+							if PLF_CONSTEXPR (!std::is_trivially_destructible<element_type>::value)
+						#endif
 						{
-							#ifdef PLF_TYPE_TRAITS_SUPPORT
-								if PLF_CONSTEXPR (!std::is_trivially_destructible<element_type>::value)
-							#endif
-							destroy_remainder(++iterator(current)); // ++ to potentially allow for skipping over a skipblock
-							++current.element_pointer; // As opposed to just incrementing, as we do here
-							++current.skipfield_pointer;
-							finish_range_assign(current);
-							return;
+							check_iterator_end_of_block(next_element);
+							destroy_remainder(next_element);
 						}
 
-						++current.element_pointer;
-						++current.skipfield_pointer;
+						finish_range_assign(current);
+						return;
 					}
 				}
+				else
+				{
+					#ifdef PLF_EXCEPTIONS_SUPPORT
+						#ifdef PLF_TYPE_TRAITS_SUPPORT
+							if PLF_CONSTEXPR (std::is_nothrow_copy_assignable<element_type>::value)
+							{
+								*pointer_cast<pointer>(current.element_pointer) = *it++;
+							}
+							else
+						#endif
+						{
+							try
+							{
+								*pointer_cast<pointer>(current.element_pointer) = *it++;
+							}
+							catch (...)
+							{
+								#ifdef PLF_TYPE_TRAITS_SUPPORT
+									if PLF_CONSTEXPR (!std::is_trivially_destructible<element_type>::value)
+								#endif
+								destroy_remainder(current);
 
-				reset_group_range_assign(current);
+								finish_range_assign(current);
+								throw;
+							}
+						}
+					#else
+						*pointer_cast<pointer>(current.element_pointer) = *it++;
+					#endif
+
+					++total_size;
+
+					if (--size == 0)
+					{
+						#ifdef PLF_TYPE_TRAITS_SUPPORT
+							if PLF_CONSTEXPR (!std::is_trivially_destructible<element_type>::value)
+						#endif
+						destroy_remainder(++iterator(current)); // ++ to potentially allow for skipping over a skipblock
+						++current.element_pointer; // As opposed to just incrementing, as we do here
+						++current.skipfield_pointer;
+						finish_range_assign(current);
+						return;
+					}
+
+					++current.element_pointer;
+					++current.skipfield_pointer;
+				}
 			}
 
-			// Use up any remaining space at end of end block (would not be correctly identified above because the skipfield in unused nodes is 0)
-			for (const aligned_pointer_type end = end_iterator.group_pointer->past_back(); end_iterator.element_pointer != end;)
-			{
-				PLF_CONSTRUCT_ELEMENT(end_iterator.element_pointer, *it++);
-				++total_size;
-				++end_iterator.group_pointer->size;
-				++end_iterator.element_pointer;
-				++end_iterator.skipfield_pointer;
-
-				if (--size == 0) return;
-			}
-
-			// Indicates we've reached the end of existing groups with elements, now can only reused unused groups or create new ones:
-			range_insert(it, size);
+			reset_group_range_assign(current);
 		}
+
+		// Use up any remaining space at end of end block (would not be correctly identified above because the skipfield in unused nodes is 0)
+		for (const aligned_pointer_type end = end_iterator.group_pointer->past_back(); end_iterator.element_pointer != end;)
+		{
+			PLF_CONSTRUCT_ELEMENT(end_iterator.element_pointer, *it++);
+			++total_size;
+			++end_iterator.group_pointer->size;
+			++end_iterator.element_pointer;
+			++end_iterator.skipfield_pointer;
+
+			if (--size == 0) return;
+		}
+
+		// Indicates we've reached the end of existing groups with elements, now can only reused unused groups or create new ones:
+		range_insert(it, size);
 	}
 
 
@@ -3269,7 +3273,7 @@ public:
 		if (usable_amount < sizeof(skipfield_type)) return 0;
 
 		size_type num_units = (usable_amount - sizeof(skipfield_type)) / (sizeof(aligned_element_struct) + sizeof(skipfield_type));
-		PLF_CONSTFUNC plf::limits hard_capacities = block_capacity_hard_limits();
+		const plf::limits hard_capacities = block_capacity_hard_limits();
 
 		// Truncate the amount to the implementation's hard block capacity max limit:
 		if (num_units > hard_capacities.max) num_units = hard_capacities.max;
@@ -3307,7 +3311,7 @@ private:
 		temp.end_iterator.group_pointer->next_group = temp.unused_groups_head;
 
 		#if defined(PLF_MOVE_SEMANTICS_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
-			if PLF_CONSTEXPR (!std::is_trivially_copyable<element_type>::value && std::is_nothrow_move_constructible<element_type>::value)
+			if PLF_CONSTEXPR (!std::is_trivially_copy_constructible<element_type>::value && std::is_nothrow_move_constructible<element_type>::value)
 			{
 				temp.range_fill_unused_groups(total_size, plf::make_move_iterator(begin_iterator), 0, NULL, temp.begin_iterator.group_pointer);
 			}
@@ -3489,8 +3493,8 @@ public:
 
 		void move_assign(colony &&source) PLF_NOEXCEPT
 		{
-			#ifdef PLF_IS_ALWAYS_EQUAL_SUPPORT
-				if PLF_CONSTEXPR ((std::is_trivially_copyable<allocator_type>::value || std::allocator_traits<allocator_type>::is_always_equal::value) && std::is_trivially_copyable<group_pointer_type>::value)
+			#if defined(PLF_IS_ALWAYS_EQUAL_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_ALLOCATOR_TRAITS_SUPPORT)
+				if PLF_CONSTEXPR (std::is_trivially_copyable<allocator_type>::value && std::allocator_traits<allocator_type>::is_always_equal::value && std::allocator_traits<allocator_type>::propagate_on_container_move_assignment::value && std::is_trivially_copyable<group_pointer_type>::value)
 				{
 					std::memcpy(static_cast<void *>(this), static_cast<void *>(&source), sizeof(colony));
 				}
@@ -4255,7 +4259,7 @@ private:
 
 			bool operator() (element_type &element)
 			{
-				construct(element, std::integral_constant<bool, !std::is_trivially_copy_constructible<element_type>::value && std::is_nothrow_move_constructible<element_type>::value>());
+				construct(element, std::integral_constant<bool, !std::is_copy_constructible<element_type>::value || (!std::is_trivially_copy_constructible<element_type>::value && std::is_nothrow_move_constructible<element_type>::value)>());
 				return true;
 			}
 		#else
@@ -4292,7 +4296,7 @@ private:
 
 			bool operator() (element_type &element)
 			{
-				assign(element, std::integral_constant<bool, !std::is_trivially_copy_assignable<element_type>::value && std::is_nothrow_move_assignable<element_type>::value>());
+				assign(element, std::integral_constant<bool, !std::is_copy_assignable<element_type>::value || (!std::is_trivially_copy_assignable<element_type>::value && std::is_nothrow_move_assignable<element_type>::value)>());
 				return true;
 			}
 		#else
@@ -4319,7 +4323,7 @@ private:
 			index(0)
 		{}
 
-		bool operator() (element_type &element) PLF_NOEXCEPT
+		bool operator() (element_type &element) // Not noexcept since custom allocator construct function could throw
 		{
 			#ifdef PLF_VARIADICS_SUPPORT
 				PLF_CONSTRUCT(tuple_allocator_type, tuple_allocator, tuple_pointer++, &element, index++);
@@ -4412,6 +4416,24 @@ private:
 
 
 
+	#if defined(PLF_TYPE_TRAITS_SUPPORT) && defined(PLF_MOVE_SEMANTICS_SUPPORT)
+		// Dispatch to copying when possible, otherwise move. The uninitialized
+		// helpers provide cleanup for partially constructed destinations.
+		void sort_array_uninitialized_construct(const iterator first, const iterator last, const pointer destination, const std::true_type)
+		{
+			plf::uninitialized_copy(first, last, destination, static_cast<allocator_type &>(*this));
+		}
+
+
+		void sort_array_uninitialized_construct(const iterator first, const iterator last, const pointer destination, const std::false_type)
+		{
+			plf::uninitialized_move(first, last, destination, static_cast<allocator_type &>(*this));
+		}
+	#endif
+
+
+
+
 public:
 
 	template <class comparison_function>
@@ -4431,12 +4453,18 @@ public:
 
 			const pointer end = sort_array + total_size;
 
-			#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
-				if PLF_CONSTEXPR (!(std::is_nothrow_move_constructible<element_type>::value || std::is_nothrow_copy_constructible<element_type>::value)) // A copy may throw - plf::uninitialized_copy uses std::uninitialized_copy if the allocator has no construct() (eg. std::allocator from C++20), which destroys the copies already made. Otherwise it is the same construction loop as visit() below
+			#ifdef PLF_EXCEPTIONS_SUPPORT
+				#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
+					if PLF_CONSTEXPR (std::is_nothrow_move_constructible<element_type>::value && std::is_nothrow_copy_constructible<element_type>::value) // A copy may throw - plf::uninitialized_copy uses std::uninitialized_copy if the allocator has no construct() (eg. std::allocator from C++20), which destroys the copies already made. Otherwise it is the same construction loop as visit() below
+					{
+						iterator::visit(begin_iterator, end_iterator, sort_array_constructor(*this, sort_array)); // visit() finds runs of non-erased elements faster than iterating
+					}
+					else
+				#endif
 				{
 					try
 					{
-						plf::uninitialized_copy(begin_iterator, end_iterator, sort_array, static_cast<allocator_type &>(*this));
+						sort_array_uninitialized_construct(begin_iterator, end_iterator, sort_array, std::is_copy_constructible<element_type>());
 					}
 					catch (...)
 					{
@@ -4444,11 +4472,9 @@ public:
 						throw;
 					}
 				}
-				else
+			#else
+				iterator::visit(begin_iterator, end_iterator, sort_array_constructor(*this, sort_array));
 			#endif
-			{
-				iterator::visit(begin_iterator, end_iterator, sort_array_constructor(*this, sort_array)); // visit() finds runs of non-erased elements faster than iterating
-			}
 
 
 			#ifdef PLF_EXCEPTIONS_SUPPORT
@@ -4496,12 +4522,12 @@ public:
 			const bool need_to_allocate = (sort_array == NULL);
 			if (need_to_allocate) sort_array = PLF_ALLOCATE(tuple_allocator_type, tuple_allocator, total_size, end_iterator.skipfield_pointer);
 
-			// Construct pointers to all elements in the sequence:
-			const tuple_pointer_type tuple_pointer = iterator::visit(begin_iterator, end_iterator, sort_tuple_constructor(tuple_allocator, sort_array)).second.tuple_pointer;
-
 			#ifdef PLF_EXCEPTIONS_SUPPORT
 				try
 				{
+					// Construct pointers to all elements in the sequence:
+					const tuple_pointer_type tuple_pointer = iterator::visit(begin_iterator, end_iterator, sort_tuple_constructor(tuple_allocator, sort_array)).second.tuple_pointer;
+
 					// Now, sort the pointers by the values they point to:
 					PLF_SORT_FUNCTION(sort_array, tuple_pointer, sort_dereferencer<comparison_function>(compare));
 
@@ -4514,6 +4540,7 @@ public:
 					throw;
 				}
 			#else
+				const tuple_pointer_type tuple_pointer = iterator::visit(begin_iterator, end_iterator, sort_tuple_constructor(tuple_allocator, sort_array)).second.tuple_pointer;
 				PLF_SORT_FUNCTION(sort_array, tuple_pointer, sort_dereferencer<comparison_function>(compare));
 	         sort_via_tuples(sort_array, tuple_pointer);
 			#endif
@@ -4582,7 +4609,7 @@ public:
 		assert(&source != this);
 
 		#ifdef PLF_IS_ALWAYS_EQUAL_SUPPORT
-			if PLF_CONSTEXPR (std::allocator_traits<allocator_type>::is_always_equal::value && std::is_trivially_copyable<group_pointer_type>::value) // if all pointer types are trivial we can just copy using memcpy - avoids constructors/destructors etc and is faster
+			if PLF_CONSTEXPR (std::is_trivially_copyable<allocator_type>::value && std::allocator_traits<allocator_type>::is_always_equal::value && std::allocator_traits<allocator_type>::propagate_on_container_move_assignment::value && std::is_trivially_copyable<group_pointer_type>::value) // if pointer types are trivial we can just copy using memcpy - avoids constructors/destructors etc and is faster
 			{
 				char temp[sizeof(colony)];
 				std::memcpy(static_cast<void *>(&temp), static_cast<void *>(this), sizeof(colony));
@@ -5235,9 +5262,9 @@ public:
 		{
 			assert(group_pointer != NULL);
 
-			if (--skipfield_pointer >= group_pointer->skipfield) // ie. not already at beginning of group prior to decrementation
+			if (skipfield_pointer > group_pointer->skipfield) // ie. not already at beginning of group prior to decrementation
 			{
-				element_pointer -= static_cast<size_type>(*skipfield_pointer) + 1u;
+				element_pointer -= static_cast<size_type>(*--skipfield_pointer) + 1u;
 				if ((skipfield_pointer -= *skipfield_pointer) >= group_pointer->skipfield) return *this; // ie. skipfield jump value does not takes us beyond beginning of group
 			}
 
@@ -5356,14 +5383,16 @@ public:
 
 			for (group_pointer_type current_group = first.group_pointer;; current_group = current_group->next_group)
 			{
-				const pointer elements = pointer_cast<pointer>(current_group->front()); // const-qualified for const_iterator, so a const colony's elements cannot be modified through f
+				// Indexed in units of aligned_element_struct (the real element stride), not element_type, which differs for 1-byte types.
+				// Elements are only accessed through pointer_cast<pointer>, which is const-qualified for const_iterator:
+				const aligned_pointer_type elements = current_group->front();
 				const skipfield_type * const skipfield = current_group->skipfield;
 				const std::size_t end_index = static_cast<std::size_t>(((current_group == last.group_pointer) ? last.element_pointer : current_group->past_back()) - current_group->front());
 				std::size_t index = (current_group == first.group_pointer) ? static_cast<std::size_t>(first.element_pointer - current_group->front()) : *skipfield; // skipfield[0] is 0 or the length of a leading skipblock
 
 				if (current_group->no_erasures()) // Visit the group as a plain array
 				{
-					while (index != end_index && f(elements[index])) ++index;
+					while (index != end_index && f(*pointer_cast<pointer>(elements + index))) ++index;
 				}
 				else
 				{
@@ -5380,7 +5409,7 @@ public:
 							{
 								for (const std::size_t word_end = index + nodes_per_word; index != word_end; ++index)
 								{
-									if (!f(elements[index])) return visit_result2(current_group, index, f);
+									if (!f(*pointer_cast<pointer>(elements + index))) return visit_result2(current_group, index, f);
 								}
 							}
 							else
@@ -5388,7 +5417,7 @@ public:
 								for (std::uint64_t remaining = non_erased; remaining != 0; remaining &= remaining - 1) // Visit each non-erased node, lowest first
 								{
 									const std::size_t element_index = index + plf::countr_zero(remaining) / node_bits;
-									if (!f(elements[element_index])) return visit_result2(current_group, element_index, f);
+									if (!f(*pointer_cast<pointer>(elements + element_index))) return visit_result2(current_group, element_index, f);
 								}
 
 								index += (64 - plf::countl_zero(non_erased)) / node_bits; // One past the last non-erased node
@@ -5398,7 +5427,7 @@ public:
 						}
 					#endif
 
-					while (index < end_index && f(elements[index])) // The remaining nodes, via the skipfield, as operator ++ does
+					while (index < end_index && f(*pointer_cast<pointer>(elements + index))) // The remaining nodes, via the skipfield, as operator ++ does
 					{
 						++index;
 						index += skipfield[index];
@@ -5409,7 +5438,6 @@ public:
 				if (current_group == last.group_pointer) return visit_result(last, f);
 			}
 		}
-
 
 
 		// These 3 functions are used by advance:
@@ -5769,7 +5797,7 @@ public:
 		struct colony_iterator_tag {};
 		typedef std::bidirectional_iterator_tag 	iterator_category;
 		typedef std::bidirectional_iterator_tag 	iterator_concept;
-		typedef iterator 									iterator_type;
+		typedef colony_iterator<is_const_r>		iterator_type;
 		typedef typename colony::value_type 		value_type;
 		typedef typename colony::difference_type	difference_type;
 		typedef typename plf::conditional<is_const_r, typename colony::const_pointer, typename colony::pointer>::type		pointer;
