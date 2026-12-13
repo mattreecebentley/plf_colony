@@ -1717,11 +1717,12 @@ private:
 		}
 
 		// Deal with final group (partial fill)
-		unused_groups_head = end_iterator.group_pointer->next_group;
-		end_iterator.group_pointer->reset(0, NULL, previous_group, group_number);
+		end_iterator.group_pointer->reset(0, end_iterator.group_pointer->next_group, previous_group, group_number);
 		end_iterator.element_pointer = end_iterator.group_pointer->front();
 		end_iterator.skipfield_pointer = end_iterator.group_pointer->skipfield + size;
 		fill(element, static_cast<skipfield_type>(size));
+		unused_groups_head = end_iterator.group_pointer->next_group;
+		end_iterator.group_pointer->next_group = NULL;
 		end_iterator.group_pointer->size = static_cast<skipfield_type>(size);
 	}
 
@@ -2104,11 +2105,12 @@ private:
 		}
 
 		// Deal with final group (partial fill)
-		unused_groups_head = end_iterator.group_pointer->next_group;
-		end_iterator.group_pointer->reset(0, NULL, previous_group, group_number);
+		end_iterator.group_pointer->reset(0, end_iterator.group_pointer->next_group, previous_group, group_number);
 		end_iterator.element_pointer = end_iterator.group_pointer->front();
 		end_iterator.skipfield_pointer = end_iterator.group_pointer->skipfield + size;
 		range_fill(it, static_cast<skipfield_type>(size));
+		unused_groups_head = end_iterator.group_pointer->next_group;
+		end_iterator.group_pointer->next_group = NULL;
 		end_iterator.group_pointer->size = static_cast<skipfield_type>(size);
 	}
 
