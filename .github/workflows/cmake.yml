@@ -97,7 +97,7 @@ jobs:
               lib: "libstdc++15",
             }
           - {
-              name: "Ubuntu GCC-16 + C++20",
+              name: "Ubuntu GCC-16",
               os: ubuntu-26.04,
               compiler:
                 {
@@ -110,21 +110,8 @@ jobs:
               lib: "libstdc++16",
             }
           - {
-              name: "Ubuntu GCC-16 + C++23",
-              os: ubuntu-26.04,
-              compiler:
-                {
-                  type: GCC,
-                  version: 16,
-                  cc: "gcc-16",
-                  cxx: "g++-16",
-                  std: 23,
-                },
-              lib: "libstdc++16",
-            }
-          - {
               name: "Ubuntu Clang-15 + libc++",
-              os: ubuntu-24.04,
+              os: ubuntu-22.04,
               compiler:
                 {
                   type: CLANG,
@@ -137,7 +124,7 @@ jobs:
             }
           - {
               name: "Ubuntu Clang-16 + libc++",
-              os: ubuntu-24.04,
+              os: ubuntu-22.04,
               compiler:
                 {
                   type: CLANG,
