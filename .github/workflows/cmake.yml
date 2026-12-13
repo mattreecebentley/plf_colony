@@ -190,22 +190,22 @@ jobs:
           - {
               name: "Visual Studio 2019",
               os: windows-latest,
-              compiler: { type: VISUAL, version: 16, cc: "cl", cxx: "cl" },
+              compiler: { type: VISUAL, version: 16, cc: "cl", cxx: "cl", std: 20},
             }
           - {
               name: "Visual Studio 2022 v17",
               os: windows-latest,
-              compiler: { type: VISUAL, version: 17, cc: "cl", cxx: "cl" },
+              compiler: { type: VISUAL, version: 17, cc: "cl", cxx: "cl", std: 20},
             }
           - {
               name: "Visual Studio 2022 v18",
               os: windows-latest,
-              compiler: { type: VISUAL, version: 18, cc: "cl", cxx: "cl" },
+              compiler: { type: VISUAL, version: 18, cc: "cl", cxx: "cl", std: 20},
             }
           - {
               name: "Visual Studio 2022 v19",
               os: windows-latest,
-              compiler: { type: VISUAL, version: 19, cc: "cl", cxx: "cl" },
+              compiler: { type: VISUAL, version: 19, cc: "cl", cxx: "cl", std: 20},
             }
           - {
               name: "MacOS Apple Clang 16",
