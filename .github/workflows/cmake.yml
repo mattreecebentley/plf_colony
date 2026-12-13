@@ -272,6 +272,7 @@ jobs:
             EXTRA_FLAGS="-stdlib=libc++"
           fi
           cmake -B build \
+            -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} \
             -DCMAKE_C_COMPILER=${{ matrix.settings.compiler.cc }} \
             -DCMAKE_CXX_COMPILER=${{ matrix.settings.compiler.cxx }} \
             -DCMAKE_CXX_STANDARD=${{ matrix.settings.compiler.std }} \
