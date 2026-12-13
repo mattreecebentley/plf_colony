@@ -6,7 +6,7 @@ if(NOT DEFINED PROJECT_NAME)
     set(PLF_COLONY_IS_NOT_SUBPROJECT ON)
 endif()
 
-set(PLF_COLONY_VERSION 0.0.1)
+set(PLF_COLONY_VERSION 7.8.44)
 
 project(plf_colony LANGUAGES CXX VERSION ${PLF_COLONY_VERSION})
 
@@ -16,20 +16,23 @@ include(GNUInstallDirs)
 include(CMakeDependentOption)
 include(CMakePackageConfigHelpers)
 
-option(ENABLE_SANITIZERS "Enable Address Sanitizer and Undefined Behaviour Sanitizer if available" OFF)
-
 # Include necessary submodules
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 
 add_library(plf_colony INTERFACE)
 add_library(plf_colony::plf_colony ALIAS plf_colony)
 
+target_include_directories(plf_colony
+    INTERFACE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
 target_sources(plf_colony
     INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/plf_colony.h>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/plf_tools_undef.h>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/plf_tools.h>
-        $<BUILD_INTERFACE:$<$<CXX_COMPILER_ID:MSVC>:${CMAKE_CURRENT_SOURCE_DIR}/MyLibrary.natvis>>
+        $<BUILD_INTERFACE:$<$<CXX_COMPILER_ID:MSVC>:${CMAKE_CURRENT_SOURCE_DIR}/plf_colony.natvis>>
 )
 
 if (${PLF_COLONY_IS_NOT_SUBPROJECT})

@@ -7,7 +7,7 @@ on:
     branches: [master]
     paths:
       - ".github/workflows/cmake.yml" # This file
-      - "**/*.cc"
+      - "**/*.cpp"
       - "**/*.h"
       - "**/CMakeLists.txt"
       - "CMakePresets.json"
@@ -16,7 +16,7 @@ on:
     branches: [master]
     paths:
       - ".github/workflows/cmake.yml" # This file
-      - "**/*.cc"
+      - "**/*.cpp"
       - "**/*.h"
       - "**/CMakeLists.txt"
       - "CMakePresets.json"
