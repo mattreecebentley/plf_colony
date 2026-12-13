@@ -278,6 +278,7 @@ jobs:
             libc++abi-${{ matrix.settings.compiler.version }}-dev \
             libunwind-${{ matrix.settings.compiler.version }}-dev
       - name: Configure CMake
+        shell: bash 
         run: |
           EXTRA_FLAGS=""
           if [[ "${{ matrix.settings.compiler.type }}" == "CLANG" && "${{ matrix.settings.lib }}" == libc++* ]]; then
