@@ -97,7 +97,7 @@ jobs:
               lib: "libstdc++15",
             }
           - {
-              name: "Ubuntu GCC-16",
+              name: "Ubuntu GCC-16 + C++20",
               os: ubuntu-26.04,
               compiler:
                 {
@@ -106,6 +106,19 @@ jobs:
                   cc: "gcc-16",
                   cxx: "g++-16",
                   std: 20,
+                },
+              lib: "libstdc++16",
+            }
+          - {
+              name: "Ubuntu GCC-16 + C++23",
+              os: ubuntu-26.04,
+              compiler:
+                {
+                  type: GCC,
+                  version: 16,
+                  cc: "gcc-16",
+                  cxx: "g++-16",
+                  std: 23,
                 },
               lib: "libstdc++16",
             }
