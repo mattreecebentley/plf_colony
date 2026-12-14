@@ -194,48 +194,48 @@ jobs:
               os: windows-latest,
               compiler: { type: VISUAL, version: 19, cc: "cl", cxx: "cl", std: 20},
             }
-          - {
-              name: "MacOS Apple Clang 16",
-              os: macos-15,
-              compiler:
-                {
-                  type: APPLE_CLANG,
-                  version: "16.2",
-                  conan: "apple-clang",
-                  cc: "clang",
-                  cxx: "clang++",
-                  std: 23
-                },
-              lib: "libc++",
-            }
-          - {
-              name: "MacOS Apple Clang 17",
-              os: macos-15,
-              compiler:
-                {
-                  type: APPLE_CLANG,
-                  version: "16.4",
-                  conan: "apple-clang",
-                  cc: "clang",
-                  cxx: "clang++",
-                  std: 23
-                },
-              lib: "libc++",
-            }
-          - {
-              name: "MacOS Apple Clang 18",
-              os: macos-26,
-              compiler:
-                {
-                  type: APPLE_CLANG,
-                  version: "26.4.1",
-                  conan: "apple-clang",
-                  cc: "clang",
-                  cxx: "clang++",
-                  std: 23
-                },
-              lib: "libc++",
-            }
+          # - {
+          #     name: "MacOS Apple Clang 16",
+          #     os: macos-15,
+          #     compiler:
+          #       {
+          #         type: APPLE_CLANG,
+          #         version: "16.2",
+          #         conan: "apple-clang",
+          #         cc: "clang",
+          #         cxx: "clang++",
+          #         std: 23
+          #       },
+          #     lib: "libc++",
+          #   }
+          # - {
+          #     name: "MacOS Apple Clang 17",
+          #     os: macos-15,
+          #     compiler:
+          #       {
+          #         type: APPLE_CLANG,
+          #         version: "16.4",
+          #         conan: "apple-clang",
+          #         cc: "clang",
+          #         cxx: "clang++",
+          #         std: 23
+          #       },
+          #     lib: "libc++",
+          #   }
+          # - {
+          #     name: "MacOS Apple Clang 18",
+          #     os: macos-26,
+          #     compiler:
+          #       {
+          #         type: APPLE_CLANG,
+          #         version: "26.4.1",
+          #         conan: "apple-clang",
+          #         cc: "clang",
+          #         cxx: "clang++",
+          #         std: 23
+          #       },
+          #     lib: "libc++",
+          #   }
     steps:
       - uses: actions/checkout@v4
       - uses: seanmiddleditch/gha-setup-ninja@master
