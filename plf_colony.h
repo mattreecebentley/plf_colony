@@ -3460,7 +3460,7 @@ public:
 
 	colony & operator = (const colony &source)
 	{
-		assert(&source != this);
+		if (&source == this) return *this;
 
 		#ifdef PLF_ALLOCATOR_TRAITS_SUPPORT
 			if PLF_CONSTEXPR (std::allocator_traits<allocator_type>::propagate_on_container_copy_assignment::value)
@@ -3537,7 +3537,7 @@ public:
 			colony & operator = (colony &&source)
 		#endif
 		{
-			assert(&source != this);
+			if (&source == this) return *this;
 			destroy_all_data();
 
 			#ifdef PLF_IS_ALWAYS_EQUAL_SUPPORT
@@ -3553,7 +3553,7 @@ public:
 			}
 			else // Allocator isn't propagatable so move elements from source and deallocate the source's blocks. Could throw here:
 			{
-				blank();
+				reset();
 
 				#ifdef PLF_TYPE_TRAITS_SUPPORT
 					if PLF_CONSTEXPR (!(std::is_move_constructible<element_type>::value && std::is_move_assignable<element_type>::value))
@@ -4019,7 +4019,7 @@ public:
 		// Then link the destination's groups to the source's groups and nullify the source.
 		// If the source has more unused memory spaces in the back group than the destination, swap them before processing to reduce the number of locations added to a free list and also subsequent jumps during iteration.
 
-		assert(&source != this);
+		if (&source == this) return;
 
 		if (source.total_size == 0) return;
 
@@ -4608,7 +4608,7 @@ public:
 
 	void swap(colony &source) PLF_NOEXCEPT_SWAP(allocator_type)
 	{
-		assert(&source != this);
+		if (&source == this) return;
 
 		#ifdef PLF_IS_ALWAYS_EQUAL_SUPPORT
 			if PLF_CONSTEXPR (std::is_trivially_copyable<allocator_type>::value && std::allocator_traits<allocator_type>::is_always_equal::value && std::allocator_traits<allocator_type>::propagate_on_container_move_assignment::value && std::is_trivially_copyable<group_pointer_type>::value) // if pointer types are trivial we can just copy using memcpy - avoids constructors/destructors etc and is faster
@@ -5147,7 +5147,6 @@ public:
 				= default;
 			#else
 				{
-					assert(&source != this);
 					group_pointer = std::move(source.group_pointer);
 					element_pointer = std::move(source.element_pointer);
 					skipfield_pointer = std::move(source.skipfield_pointer);
@@ -5755,6 +5754,7 @@ public:
 					iterator1.group_pointer = iterator1.group_pointer->next_group;
 				}
 
+				iterator1.element_pointer = iterator1.group_pointer->front() + *(iterator1.group_pointer->skipfield);
 				iterator1.skipfield_pointer = iterator1.group_pointer->skipfield + *(iterator1.group_pointer->skipfield);
 			}
 
@@ -5793,7 +5793,7 @@ public:
 	class colony_reverse_iterator
 	{
 	protected:
-		iterator current;
+		colony_iterator<is_const_r> current;
 
 	public:
 		struct colony_iterator_tag {};
@@ -5805,6 +5805,7 @@ public:
 		typedef typename plf::conditional<is_const_r, typename colony::const_pointer, typename colony::pointer>::type		pointer;
 		typedef typename plf::conditional<is_const_r, typename colony::const_reference, typename colony::reference>::type	reference;
 
+		template <bool> friend class colony_reverse_iterator; // const/non-const conversions access current
 		friend class colony;
 
 
@@ -5942,7 +5943,6 @@ public:
 				= default;
 			#else
 				{
-					assert(&source != this);
 					current = std::move(source.current);
 					return *this;
 				}
@@ -5956,7 +5956,6 @@ public:
 				colony_reverse_iterator& operator = (colony_reverse_iterator<!is_const_r> &&source) PLF_NOEXCEPT
 			#endif
 			{
-				assert(&source != this);
 				current = std::move(source.current);
 				return *this;
 			}
@@ -5994,14 +5993,14 @@ public:
 
 		reference operator * () const PLF_NOEXCEPT
 		{
-			return *--iterator(current);
+			return *--colony_iterator<is_const_r>(current);
 		}
 
 
 
 		pointer operator -> () const PLF_NOEXCEPT
 		{
-			return &*--iterator(current);
+			return &*--colony_iterator<is_const_r>(current);
 		}
 
 
