@@ -6,6 +6,21 @@ endif()
 
 set(PLF_COLONY_VERSION 7.8.44)
 
+find_package(Git QUIET)
+if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" log -E "--grep=^v[0-9]+\\.[0-9]+\\.[0-9]+$" -n 1 --format=%s
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE _plf_colony_git_version
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+        RESULT_VARIABLE _plf_colony_git_result
+    )
+    if(_plf_colony_git_result EQUAL 0 AND _plf_colony_git_version MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)$")
+        set(PLF_COLONY_VERSION "${CMAKE_MATCH_1}")
+    endif()
+endif()
+
 project(plf_colony LANGUAGES CXX VERSION ${PLF_COLONY_VERSION})
 
 include(CTest)
