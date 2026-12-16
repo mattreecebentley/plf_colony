@@ -1,0 +1,288 @@
+name: CMake test
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  push:
+    branches: [master]
+    paths:
+      - ".github/workflows/cmake.yml" # This file
+      - "**/*.cpp"
+      - "**/*.h"
+      - "**/CMakeLists.txt"
+      - "CMakePresets.json"
+      - "cmake/**"
+  pull_request:
+    branches: [master]
+    paths:
+      - ".github/workflows/cmake.yml" # This file
+      - "**/*.cpp"
+      - "**/*.h"
+      - "**/CMakeLists.txt"
+      - "CMakePresets.json"
+      - "cmake/**"
+
+jobs:
+  build:
+    name: ${{ matrix.settings.name }} ${{ matrix.configuration }}
+    runs-on: ${{ matrix.settings.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: ["Release", "Debug"]
+        settings:
+          - {
+              name: "Ubuntu GCC-11",
+              os: ubuntu-24.04,
+              compiler:
+                {
+                  type: GCC,
+                  version: 11,
+                  cc: "gcc-11",
+                  cxx: "g++-11",
+                  std: 20,
+                },
+              lib: "libstdc++11",
+            }
+          - {
+              name: "Ubuntu GCC-12",
+              os: ubuntu-24.04,
+              compiler:
+                {
+                  type: GCC,
+                  version: 12,
+                  cc: "gcc-12",
+                  cxx: "g++-12",
+                  std: 20,
+                },
+              lib: "libstdc++12",
+            }
+          - {
+              name: "Ubuntu GCC-13",
+              os: ubuntu-24.04,
+              compiler:
+                {
+                  type: GCC,
+                  version: 13,
+                  cc: "gcc-13",
+                  cxx: "g++-13",
+                  std: 20,
+                },
+              lib: "libstdc++13",
+            }
+          - {
+              name: "Ubuntu GCC-14",
+              os: ubuntu-24.04,
+              compiler:
+                {
+                  type: GCC,
+                  version: 14,
+                  cc: "gcc-14",
+                  cxx: "g++-14",
+                  std: 20,
+                },
+              lib: "libstdc++14",
+            }
+          - {
+              name: "Ubuntu GCC-15",
+              os: ubuntu-24.04,
+              compiler:
+                {
+                  type: GCC,
+                  version: 15,
+                  cc: "gcc-15",
+                  cxx: "g++-15",
+                  std: 20,
+                },
+              lib: "libstdc++15",
+            }
+          - {
+              name: "Ubuntu GCC-16",
+              os: ubuntu-26.04,
+              compiler:
+                {
+                  type: GCC,
+                  version: 16,
+                  cc: "gcc-16",
+                  cxx: "g++-16",
+                  std: 20,
+                },
+              lib: "libstdc++16",
+            }
+          - {
+              name: "Ubuntu Clang-15 + libc++",
+              os: ubuntu-22.04,
+              compiler:
+                {
+                  type: CLANG,
+                  version: 15,
+                  cc: "clang-15",
+                  cxx: "clang++-15",
+                  std: 20,
+                },
+              lib: "libc++15",
+            }
+          - {
+              name: "Ubuntu Clang-16 + libc++",
+              os: ubuntu-22.04,
+              compiler:
+                {
+                  type: CLANG,
+                  version: 16,
+                  cc: "clang-16",
+                  cxx: "clang++-16",
+                  std: 20,
+                },
+              lib: "libc++16",
+            }
+          - {
+              name: "Ubuntu Clang-17 + libc++",
+              os: ubuntu-24.04,
+              compiler:
+                {
+                  type: CLANG,
+                  version: 17,
+                  cc: "clang-17",
+                  cxx: "clang++-17",
+                  std: 20,
+                },
+              lib: "libc++17",
+            }
+          - {
+              name: "Ubuntu Clang-18 + libc++",
+              os: ubuntu-24.04,
+              compiler:
+                {
+                  type: CLANG,
+                  version: 18,
+                  cc: "clang-18",
+                  cxx: "clang++-18",
+                  std: 20,
+                },
+              lib: "libc++18",
+            }
+          - {
+              name: "Ubuntu Clang-19 + libc++",
+              os: ubuntu-24.04,
+              compiler:
+                {
+                  type: CLANG,
+                  version: 19,
+                  cc: "clang-19",
+                  cxx: "clang++-19",
+                  std: 20,
+                },
+              lib: "libc++19",
+            }
+          - {
+              name: "Visual Studio 2019",
+              os: windows-latest,
+              compiler: { type: VISUAL, version: 16, cc: "cl", cxx: "cl", std: 20},
+            }
+          - {
+              name: "Visual Studio 2022 v17",
+              os: windows-latest,
+              compiler: { type: VISUAL, version: 17, cc: "cl", cxx: "cl", std: 20},
+            }
+          - {
+              name: "Visual Studio 2022 v18",
+              os: windows-latest,
+              compiler: { type: VISUAL, version: 18, cc: "cl", cxx: "cl", std: 20},
+            }
+          - {
+              name: "Visual Studio 2022 v19",
+              os: windows-latest,
+              compiler: { type: VISUAL, version: 19, cc: "cl", cxx: "cl", std: 20},
+            }
+          # - {
+          #     name: "MacOS Apple Clang 16",
+          #     os: macos-15,
+          #     compiler:
+          #       {
+          #         type: APPLE_CLANG,
+          #         version: "16.2",
+          #         conan: "apple-clang",
+          #         cc: "clang",
+          #         cxx: "clang++",
+          #         std: 23
+          #       },
+          #     lib: "libc++",
+          #   }
+          # - {
+          #     name: "MacOS Apple Clang 17",
+          #     os: macos-15,
+          #     compiler:
+          #       {
+          #         type: APPLE_CLANG,
+          #         version: "16.4",
+          #         conan: "apple-clang",
+          #         cc: "clang",
+          #         cxx: "clang++",
+          #         std: 23
+          #       },
+          #     lib: "libc++",
+          #   }
+          # - {
+          #     name: "MacOS Apple Clang 18",
+          #     os: macos-26,
+          #     compiler:
+          #       {
+          #         type: APPLE_CLANG,
+          #         version: "26.4.1",
+          #         conan: "apple-clang",
+          #         cc: "clang",
+          #         cxx: "clang++",
+          #         std: 23
+          #       },
+          #     lib: "libc++",
+          #   }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: seanmiddleditch/gha-setup-ninja@master
+      - name: Add msbuild to PATH
+        if: matrix.settings.os == 'windows-latest'
+        uses: microsoft/setup-msbuild@v2
+        with:
+          vs-version: "16.5"
+      - name: Install Latest GCC
+        if: matrix.settings.compiler.type == 'GCC'
+        uses: egor-tensin/setup-gcc@v1
+        with:
+          version: ${{ matrix.settings.compiler.version }}
+          platform: x64
+      - name: Install Clang
+        if: matrix.settings.compiler.type == 'CLANG'
+        uses: egor-tensin/setup-clang@v1
+        with:
+          version: ${{ matrix.settings.compiler.version }}
+          platform: x64
+      - name: Install libc++
+        if: matrix.settings.compiler.type == 'CLANG' && startsWith(matrix.settings.lib, 'libc++')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libc++-${{ matrix.settings.compiler.version }}-dev \
+            libc++abi-${{ matrix.settings.compiler.version }}-dev \
+            libunwind-${{ matrix.settings.compiler.version }}-dev
+      - name: Configure CMake
+        shell: bash 
+        run: |
+          EXTRA_FLAGS=""
+          if [[ "${{ matrix.settings.compiler.type }}" == "CLANG" && "${{ matrix.settings.lib }}" == libc++* ]]; then
+            EXTRA_FLAGS="-stdlib=libc++"
+          fi
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} \
+            -DCMAKE_C_COMPILER=${{ matrix.settings.compiler.cc }} \
+            -DCMAKE_CXX_COMPILER=${{ matrix.settings.compiler.cxx }} \
+            -DCMAKE_CXX_STANDARD=${{ matrix.settings.compiler.std }} \
+            -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+            -DCMAKE_CXX_FLAGS="${EXTRA_FLAGS}" \
+            -DCMAKE_EXE_LINKER_FLAGS="${EXTRA_FLAGS}"
+      - name: Build
+        # Build your program with the given configuration
+        run: cmake --build build --config ${{ matrix.configuration }}
+#      - name: Test
+#        # Execute tests defined by the CMake configuration.
+#        # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
+#        run: ctest --preset ${{ matrix.configuration }}
