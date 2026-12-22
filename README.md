@@ -9,7 +9,7 @@ Documentation and function descriptions here: https://plflib.org/colony.htm#func
  - Natvis support for MSVC has been added.
  - The cmake stuff in the repo is just for the upload-checking CI, you don't need it.
 
-plf::colony is C++98/03/11/14/17/20/23-compatible.
+plf::colony is C++98/03/11/14/17/20/23/26-compatible.
 
 
 ![Infographic describing the container](https://i.imgur.com/tnRmFBv.png)
