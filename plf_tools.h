@@ -62,7 +62,6 @@
 			#undef PLF_NOEXCEPT_ALLOCATOR
 			#define PLF_NOEXCEPT_ALLOCATOR noexcept(noexcept(allocator_type()))
 			#define PLF_IS_ALWAYS_EQUAL_SUPPORT
-			#define PLF_VOIDT_SUPPORT
 		#endif
 
 		#if defined(_MSVC_LANG)
@@ -205,7 +204,6 @@
 		#if __cplusplus >= 201703L && ((defined(__clang__) && ((__clang_major__ == 3 && __clang_minor__ == 9) || __clang_major__ > 3)) || (defined(__GNUC__) && __GNUC__ >= 7) || (!defined(__clang__) && !defined(__GNUC__))) // assume correct C++17 implementation for non-gcc/clang compilers
 			#undef PLF_CONSTEXPR
 			#define PLF_CONSTEXPR constexpr
-			#define PLF_VOIDT_SUPPORT
 		#endif
 
 		#if __cplusplus >= 202002L && ((((defined(__clang__) && __clang_major__ >= 17) || (defined(__GNUC__) && (__GNUC__ >= 12))) && ((defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 170000) || (defined(__GLIBCXX__) &&	_GLIBCXX_RELEASE >= 12))) || (!defined(__clang__) && !defined(__GNUC__))) // detecting the library version is required so that, for example, std::to_address can be used when PLF_CPP20_SUPPORT is defined
@@ -257,7 +255,7 @@
 
 
 	#ifdef PLF_TYPE_TRAITS_SUPPORT
-		#include <type_traits> // std::is_constant_evaluated, std::is_pointer, void_t, false_type, etc
+		#include <type_traits> // std::is_constant_evaluated, std::is_pointer, false_type, etc
 	#endif
 
 
@@ -472,6 +470,7 @@
 	#define PLF_BIT_TOOLS // Persistent define so same functions don't get included twice
 
 	#include <cstddef> // std::size_t
+	#include <limits> // std::numeric_limits
 
 	#ifdef PLF_CPP20_SUPPORT
 		#include <bit> // std::popcount, std::countr/etc
@@ -482,7 +481,7 @@
 	#endif
 
 
-	#define PLF_TYPE_BITWIDTH (sizeof(storage_type) * 8)
+	#define PLF_TYPE_BITWIDTH (std::numeric_limits<storage_type>::digits)
 	#define PLF_ARRAY_CAPACITY ((total_size + PLF_TYPE_BITWIDTH - 1) / PLF_TYPE_BITWIDTH) // ie. round up to nearest unit of storage
 	#define PLF_ARRAY_CAPACITY_BITS (PLF_ARRAY_CAPACITY * PLF_TYPE_BITWIDTH)
 	#define PLF_ARRAY_CAPACITY_BYTES (PLF_ARRAY_CAPACITY * sizeof(storage_type))
@@ -597,33 +596,33 @@
 					_BitScanReverse(&result, value);
 				}
 
-				return static_cast<std::size_t>(((sizeof(storage_type) * 8) - 1) - result);
+				return static_cast<std::size_t>((PLF_TYPE_BITWIDTH - 1) - result);
 			#elif ((defined(__GNUC__) && __GNUC__ >= 4) || defined(__clang__)) && !defined(PLF_CPP20_SUPPORT)
 				if PLF_CONSTEXPR (sizeof(storage_type) <= sizeof(unsigned))
 				{
-					return static_cast<std::size_t>(__builtin_clz(value) - ((sizeof(unsigned) - sizeof(storage_type)) * 8));
+					return static_cast<std::size_t>(__builtin_clz(value) - (std::numeric_limits<unsigned>::digits - PLF_TYPE_BITWIDTH));
 				}
 				else if PLF_CONSTEXPR (sizeof(storage_type) <= sizeof(unsigned long))
 				{
-					return static_cast<std::size_t>(__builtin_clzl(value) - ((sizeof(unsigned long) - sizeof(storage_type)) * 8));
+					return static_cast<std::size_t>(__builtin_clzl(value) - (std::numeric_limits<unsigned long>::digits - PLF_TYPE_BITWIDTH));
 				}
 				#ifdef PLF_CPP11_SUPPORT
 					else if PLF_CONSTEXPR (sizeof(storage_type) <= sizeof(unsigned long long))
 					{
-						return static_cast<std::size_t>(__builtin_clzll(value) - ((sizeof(unsigned long long) - sizeof(storage_type)) * 8));
+						return static_cast<std::size_t>(__builtin_clzll(value) - (std::numeric_limits<unsigned long long>::digits - PLF_TYPE_BITWIDTH));
 					}
 				#else
 					else if PLF_CONSTEXPR (sizeof(storage_type) <= sizeof(std::size_t) && sizeof(std::size_t) >= 8)
 					{
-						return static_cast<std::size_t>(__builtin_clzll(value) - ((sizeof(std::size_t) - sizeof(storage_type)) * 8));
+						return static_cast<std::size_t>(__builtin_clzll(value) - (std::numeric_limits<std::size_t>::digits - PLF_TYPE_BITWIDTH));
 					}
 				#endif
 			#elif defined(PLF_CPP20_SUPPORT)
 				return std::countl_zero(value);
 			#else
-				for (storage_type bit_index = (sizeof(storage_type) * 8) - 1; ; --bit_index)
+				for (storage_type bit_index = PLF_TYPE_BITWIDTH - 1; ; --bit_index)
 				{
-					if (value & (storage_type(1) << bit_index)) return ((sizeof(storage_type) * 8) - 1) - bit_index;
+					if (value & (storage_type(1) << bit_index)) return (PLF_TYPE_BITWIDTH - 1) - bit_index;
 				}
 			#endif
 		}
@@ -649,7 +648,7 @@
 					// zeros is the zero character in all 8 bytes.
 					const std::uint_least64_t mask = most_significant_first ? 0x0102040810204080ULL : 0x8040201008040201ULL;
 					const std::uint_least64_t zeros = 0x0101010101010101ULL * static_cast<unsigned char>(zero), difference = static_cast<unsigned char>(zero ^ one);
-					const std::size_t type_bitwidth = sizeof(storage_type) * 8;
+					const std::size_t type_bitwidth = PLF_TYPE_BITWIDTH;
 
 					#ifdef _MSC_VER // MSVC complains about value being shifted by 8 if storage_type is char in inner loop, even though the loop will never get to a second iteration
 						#pragma warning ( push )
@@ -725,7 +724,7 @@
 #if defined(PLF_INCLUDE_UNINITIALIZED_TOOLS) && !defined(PLF_UNINITIALIZED_TOOLS)
 	#define PLF_UNINITIALIZED_TOOLS
 
-	#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
+	#if defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
 		#include <utility> // declval
 	#endif
 
@@ -738,13 +737,19 @@
 
 		// Template to check whether an allocator has a custom construct function, or just relies on allocator_traits (eg. std::allocator since C++20).
 		// Test the actual destination pointer and construction argument types: allocators may provide type-specific construct overloads.
-		#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
-			template<typename allocator_type, typename pointer_type, typename argument_type, typename = std::void_t<> >
+		#if defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
+			template <class T>
+			struct void_type
+			{
+				typedef void type;
+			};
+
+			template<typename allocator_type, typename pointer_type, typename argument_type, typename = void >
  			struct allocator_has_construct : std::false_type {};
 
 			template<typename allocator_type, typename pointer_type, typename argument_type>
 			struct allocator_has_construct< allocator_type, pointer_type, argument_type,
-				std::void_t<decltype(std::declval<allocator_type &>().construct(std::declval<pointer_type>(), std::declval<argument_type>()))> > : std::true_type {};
+				void_type<decltype(std::declval<allocator_type &>().construct(std::declval<pointer_type>(), std::declval<argument_type>()))> > : std::true_type {};
  		#endif
 
 
@@ -755,7 +760,7 @@
 		#endif
 			allocator_type &alloc)
 		{
-			#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
+			#if defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
 				if PLF_CONSTEXPR_NOT_CONSTEVAL((!allocator_has_construct<allocator_type, decltype(PLF_TO_ADDRESS(std::declval<iterator_type2>())), decltype(*std::declval<iterator_type &>())>::value))
 				{ // If allocator has no matching construct method, use the optimized standard routine
 					std::uninitialized_copy(begin, end, destination);
@@ -764,35 +769,23 @@
 			#endif
 			{
 				#ifdef PLF_EXCEPTIONS_SUPPORT
-					#ifdef PLF_TYPE_TRAITS_SUPPORT
-						if PLF_CONSTEXPR (std::is_nothrow_copy_constructible<typename std::iterator_traits<iterator_type>::value_type>::value)
-						{
-							for (; begin != end; ++begin, ++destination)
-							{
-								PLF_CONSTRUCT(allocator_type, alloc, destination, *begin);
-							}
-						}
-						else
-					#endif
+					iterator_type2 current = destination;
+
+					try
 					{
-						iterator_type2 current = destination;
-
-						try
+						for (; begin != end; ++begin, ++destination)
 						{
-							for (; begin != end; ++begin, ++destination)
-							{
-								PLF_CONSTRUCT(allocator_type, alloc, destination, *begin);
-							}
+							PLF_CONSTRUCT(allocator_type, alloc, destination, *begin);
 						}
-						catch(...)
+					}
+					catch(...)
+					{
+						for (; current != destination; ++current)
 						{
-							for (; current != destination; ++current)
-							{
-								PLF_DESTROY(allocator_type, alloc, current);
-							}
-
-							throw;
+							PLF_DESTROY(allocator_type, alloc, current);
 						}
+
+						throw;
 					}
 				#else
 					for (; begin != end; ++begin, ++destination)
@@ -822,7 +815,7 @@
 		#endif
 			allocator_type &alloc)
 		{
-			#if defined(PLF_VOIDT_SUPPORT) && defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
+			#if defined(PLF_DECLTYPE_SUPPORT) && defined(PLF_TYPE_TRAITS_SUPPORT)
 				if PLF_CONSTEXPR_NOT_CONSTEVAL((!allocator_has_construct<allocator_type, decltype(PLF_TO_ADDRESS(std::declval<iterator_type>())), decltype((element))>::value))
 				{
 					std::uninitialized_fill_n(begin, size, element);
@@ -831,35 +824,23 @@
 			#endif
 			{
 				#ifdef PLF_EXCEPTIONS_SUPPORT
-					#ifdef PLF_TYPE_TRAITS_SUPPORT
-						if PLF_CONSTEXPR (std::is_nothrow_copy_constructible<typename std::iterator_traits<iterator_type>::value_type>::value)
-						{
-							for (; size != 0; ++begin, --size)
-							{
-								PLF_CONSTRUCT(allocator_type, alloc, begin, element);
-							}
-						}
-						else
-					#endif
+					iterator_type current = begin;
+
+					try
 					{
-						iterator_type current = begin;
-
-						try
+						for (; size != 0; ++begin, --size)
 						{
-							for (; size != 0; ++begin, --size)
-							{
-								PLF_CONSTRUCT(allocator_type, alloc, begin, element);
-							}
+							PLF_CONSTRUCT(allocator_type, alloc, begin, element);
 						}
-						catch(...)
+					}
+					catch(...)
+					{
+						for (; current != begin; ++current)
 						{
-							for (; current != begin; ++current)
-							{
-								PLF_DESTROY(allocator_type, alloc, current);
-							}
-
-							throw;
+							PLF_DESTROY(allocator_type, alloc, current);
 						}
+
+						throw;
 					}
 				#else
 					for (; size != 0; ++begin, --size)
