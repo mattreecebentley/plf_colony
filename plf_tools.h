@@ -297,15 +297,13 @@
 	template <class destination_pointer_type, class source_pointer_type>
 	static PLF_CONSTFUNC destination_pointer_type pointer_cast(const source_pointer_type source_pointer) PLF_NOEXCEPT
 	{
-		#ifdef PLF_CONSTEVAL_SUPPORT
-			if consteval
+		#ifdef PLF_CPP20_SUPPORT // constexpr necessary to avoid a branch for every call
+			if PLF_CONSTEVAL
 			{
 				return destination_pointer_type(std::to_address(source_pointer));
 			}
 			else
-		#endif
-		{
-			#ifdef PLF_CPP20_SUPPORT // constexpr necessary to avoid a branch for every call
+			{
 				if constexpr (std::is_same<destination_pointer_type, source_pointer_type>::value) // No cast needed
 				{
 					return source_pointer;
@@ -322,11 +320,15 @@
 					}
 				}
 				else
-			#endif
-			{
-				return destination_pointer_type(PLF_TO_ADDRESS(source_pointer));
+				{
+		#endif
+
+		return destination_pointer_type(PLF_TO_ADDRESS(source_pointer));
+
+		#ifdef PLF_CPP20_SUPPORT
+				}
 			}
-		}
+		#endif
 	}
 
 

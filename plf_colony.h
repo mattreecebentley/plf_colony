@@ -4741,18 +4741,18 @@ public:
 	// Because it's going to take a lot of defining of very specific allocator and pointer types to make this work with smart pointers - this class and functions associated with it will not work if the allocator supplied to the container returns smart pointers.
 	struct colony_data : public uchar_allocator_type
 	{
-		aligned_pointer_type * const block_pointers; 	// array of pointers to element memory blocks
+		aligned_pointer_type * block_pointers; 	// array of pointers to element memory blocks
 		unsigned char * * bitfield_pointers;		// array of pointers to bitfields in the form of unsigned char arrays representing whether an element is erased or not (0 for erased).
 		size_t * block_capacities; 				// array of the number of elements in each memory block
-		const size_t number_of_blocks;					// size of each of the arrays above
+		size_t number_of_blocks;					// size of each of the arrays above
 
 
 		colony_data(const typename colony::size_type size) :
 		#ifdef PLF_EXCEPTIONS_SUPPORT
-				block_pointers(pointer_cast<aligned_pointer_type *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(aligned_pointer_type), NULL))),
-				bitfield_pointers(NULL),
-	         block_capacities(NULL),
-				number_of_blocks(size)
+			block_pointers(pointer_cast<aligned_pointer_type *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(aligned_pointer_type), NULL))),
+			bitfield_pointers(NULL),
+	        block_capacities(NULL),
+			number_of_blocks(size)
 			{
 				try
 				{
@@ -4761,16 +4761,16 @@ public:
 				}
 				catch(...) // one of the two allocations above has failed
 				{
-	            PLF_DEALLOCATE(uchar_allocator_type, *this, pointer_cast<unsigned char *>(block_pointers), number_of_blocks * sizeof(aligned_pointer_type));
-	            if (bitfield_pointers != NULL) PLF_DEALLOCATE(uchar_allocator_type, *this, pointer_cast<unsigned char *>(bitfield_pointers), number_of_blocks * sizeof(unsigned char *));
+					PLF_DEALLOCATE(uchar_allocator_type, *this, pointer_cast<unsigned char *>(block_pointers), number_of_blocks * sizeof(aligned_pointer_type));
+					if (bitfield_pointers != NULL) PLF_DEALLOCATE(uchar_allocator_type, *this, pointer_cast<unsigned char *>(bitfield_pointers), number_of_blocks * sizeof(unsigned char *));
 					throw;
-	   		}
+				}
 			}
 		#else
-				block_pointers(pointer_cast<aligned_pointer_type *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(aligned_pointer_type), NULL))),
-				bitfield_pointers(pointer_cast<unsigned char **>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(unsigned char *), NULL))),
-				block_capacities(pointer_cast<size_t *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(size_t), NULL))),
-				number_of_blocks(size)
+			block_pointers(pointer_cast<aligned_pointer_type *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(aligned_pointer_type), NULL))),
+			bitfield_pointers(pointer_cast<unsigned char **>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(unsigned char *), NULL))),
+			block_capacities(pointer_cast<size_t *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(size_t), NULL))),
+			number_of_blocks(size)
 			{}
 		#endif
 
@@ -4848,7 +4848,12 @@ public:
 			}
 			catch(...)
 			{
-				data->destroy_all_data(group_number);
+				data->destroy_all_data(group_number); // Destroy only up until the block number which threw an exception
+				data->block_pointers = NULL; // Null so that calling the destructor on data doesn't double-free
+				data->bitfield_pointers = NULL;
+				data->block_capacities = NULL;
+				data->number_of_blocks = 0;
+				delete data;
 				throw;
 			}
 		#else
