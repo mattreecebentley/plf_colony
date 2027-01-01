@@ -1426,7 +1426,7 @@ private:
 						}
 						catch (...)
 						{
-                     edit_free_list_head(new_location.element_pointer, prev_free_list_index); // Restore free-list entry info
+							edit_free_list_head(new_location.element_pointer, prev_free_list_index); // Restore free-list entry info
 							throw;
 						}
 					}
@@ -1554,7 +1554,7 @@ private:
 				total_size += total_elements_in_group - previous_size;
 
 				if (total_elements_in_group == 0 && begin_iterator.group_pointer != end_iterator.group_pointer)
-				{  // A group cannot be empty in this container unless it's in the unused_groups list or the only active group in the container. Otherwise various functions will fail including destroy_group(). Make the end group the previous (full) group and make this group an unused group:
+				{	// A group cannot be empty in this container unless it's in the unused_groups list or the only active group in the container. Otherwise various functions will fail including destroy_group(). Make the end group the previous (full) group and make this group an unused group:
 					end_iterator.group_pointer = end_iterator.group_pointer->previous_group;
 					end_iterator.element_pointer = end_iterator.group_pointer->past_back();
 					end_iterator.skipfield_pointer = end_iterator.group_pointer->skipfield + end_iterator.group_pointer->capacity;
@@ -4414,8 +4414,8 @@ private:
 		template <typename the_type>
 		the_type * align_forward(the_type *ptr, std::size_t alignment) const PLF_NOEXCEPT
 		{
-		    const std::uintptr_t mask = alignment - 1;
-		    return reinterpret_cast<the_type *>((reinterpret_cast<std::uintptr_t>(ptr) + mask) & ~mask);
+			 const std::uintptr_t mask = alignment - 1;
+			 return reinterpret_cast<the_type *>((reinterpret_cast<std::uintptr_t>(ptr) + mask) & ~mask);
 		}
 	#endif
 
@@ -4438,7 +4438,7 @@ private:
 			if (static_cast<size_type>(end_iterator.group_pointer->past_back() - end_iterator.element_pointer) >= number_of_elements_needed)
 			{ // there is enough space at the back of the back block
 				#ifdef PLF_ALIGNMENT_SUPPORT
-               return align_forward(end_iterator.element_pointer, alignof(the_type));
+					return align_forward(end_iterator.element_pointer, alignof(the_type));
 				#else
 					return end_iterator.element_pointer;
 				#endif
@@ -4449,7 +4449,7 @@ private:
 				if (current->capacity >= number_of_elements_needed)
 				{ // ie. there is enough space in one of the unused blocks
 					#ifdef PLF_ALIGNMENT_SUPPORT
-	               return align_forward(current->front(), alignof(the_type));
+						return align_forward(current->front(), alignof(the_type));
 					#else
 						return current->front();
 					#endif
@@ -4465,12 +4465,24 @@ private:
 	void sort_via_tuples(tuple_pointer_type sort_array, const tuple_pointer_type end)
 	{
 		size_type index = 0;
+		bool needed_to_allocate = false;
+		pointer end_value;
+
+		if (erasure_groups_head != NULL)
+		{
+			end_value = pointer_cast<pointer>(erasure_groups_head->elements) + erasure_groups_head->free_list_head; // Use an erased element's memory space - this doesn't get used by get_free_space so is safe
+		}
+		else
+		{
+			end_value = PLF_ALLOCATE(allocator_type, *this, 1, end_iterator.element_pointer);
+			needed_to_allocate = true;
+		}
 
 		for (tuple_pointer_type current_tuple = sort_array; current_tuple != end; ++current_tuple, ++index)
 		{
 			if (current_tuple->original_index != index)
 			{
-				element_type end_value = PLF_MOVE_IF_CAN(*(current_tuple->original_location));
+				PLF_CONSTRUCT_ELEMENT(end_value, PLF_MOVE_IF_CAN(*(current_tuple->original_location)));
 				size_type destination_index = index;
 				size_type source_index = current_tuple->original_index;
 
@@ -4482,9 +4494,18 @@ private:
 					sort_array[destination_index].original_index = destination_index;
 				} while (source_index != index);
 
-				*(sort_array[destination_index].original_location) = PLF_MOVE_IF_CAN(end_value);
+				*(sort_array[destination_index].original_location) = PLF_MOVE_IF_CAN(*end_value);
+
+				#ifdef PLF_TYPE_TRAITS
+					if PLF_CONSTEXPR (!std::is_trivially_destructible<element_type>::value)
+				#endif
+				{
+					destroy_element(pointer_cast<aligned_pointer_type>(end_value));
+				}
 			}
 		}
+		
+		if (needed_to_allocate) PLF_DEALLOCATE(allocator_type, *this, end_value, 1);
 	}
 
 
@@ -4598,7 +4619,7 @@ public:
 					PLF_SORT_FUNCTION(sort_array, tuple_pointer, sort_dereferencer<comparison_function>(compare));
 
 					// Sort the actual elements via the tuple array:
-		         sort_via_tuples(sort_array, tuple_pointer);
+					sort_via_tuples(sort_array, tuple_pointer);
 				}
 				catch(...)
 				{
@@ -4608,9 +4629,8 @@ public:
 			#else
 				const tuple_pointer_type tuple_pointer = iterator::visit(begin_iterator, end_iterator, sort_tuple_constructor(tuple_allocator, sort_array)).second.tuple_pointer;
 				PLF_SORT_FUNCTION(sort_array, tuple_pointer, sort_dereferencer<comparison_function>(compare));
-	         sort_via_tuples(sort_array, tuple_pointer);
+				sort_via_tuples(sort_array, tuple_pointer);
 			#endif
-
 
 			if (need_to_allocate) PLF_DEALLOCATE(tuple_allocator_type, tuple_allocator, sort_array, total_size);
 		}
@@ -4751,7 +4771,7 @@ public:
 		#ifdef PLF_EXCEPTIONS_SUPPORT
 			block_pointers(pointer_cast<aligned_pointer_type *>(PLF_ALLOCATE(uchar_allocator_type, *this, size * sizeof(aligned_pointer_type), NULL))),
 			bitfield_pointers(NULL),
-	        block_capacities(NULL),
+			  block_capacities(NULL),
 			number_of_blocks(size)
 			{
 				try
